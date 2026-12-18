@@ -132,7 +132,10 @@ body.idle #stage:hover .hint{opacity:0}
 #thumbs button.cur{background:var(--acc);border-color:var(--acc);color:#fff}
 #bar{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:8px 12px;padding-bottom:max(8px,env(safe-area-inset-bottom));background:#0b0c10;border-top:1px solid var(--line)}
 #bar .grp{display:flex;gap:6px;align-items:center}
-#slider{flex:1 1 200px;accent-color:var(--acc);height:40px;padding:0;border:0;background:none}
+#sw{flex:1 1 200px;position:relative;display:flex;align-items:center}
+#slider{flex:1;accent-color:var(--acc);height:40px;padding:0;border:0;background:none}
+#ticks{position:absolute;left:9px;right:9px;top:6px;height:8px;pointer-events:none}
+#ticks i{position:absolute;top:0;width:2px;height:8px;margin-left:-1px;background:var(--acc2);border-radius:1px}
 #count{min-width:92px;text-align:center;color:var(--dim);font-variant-numeric:tabular-nums}
 #zoomv{min-width:50px;text-align:center;color:var(--dim);font-variant-numeric:tabular-nums}
 .chrome{transition:opacity .25s}
@@ -154,7 +157,7 @@ body.fs #bar{bottom:0}body.fs #thumbs{bottom:57px}
         <button id="prev" aria-label="Previous page">‹ Prev</button>
         <button id="next" aria-label="Next page">Next ›</button>
       </div>
-      <input type="range" id="slider" min="1" max="1" value="1" aria-label="Page">
+      <div id="sw"><input type="range" id="slider" min="1" max="1" value="1" aria-label="Page"><div id="ticks"></div></div>
       <span id="count">–</span>
       <div class="grp">
         <select id="fit" aria-label="Fit">
@@ -171,6 +174,9 @@ body.fs #bar{bottom:0}body.fs #thumbs{bottom:57px}
         <button id="spread" title="Two-page spread (D)">Spread</button>
         <button id="rtl" title="Right-to-left / manga (M)">Manga</button>
         <button id="thumbBtn" title="Page list (T)">Pages</button>
+        <button id="gridBtn" title="Page grid (G)">Grid</button>
+        <button id="issBtn" title="Issues (I)">Issues</button>
+        <button id="infoBtn" title="Details" aria-label="Details">ⓘ</button>
         <button id="fsBtn" title="Full screen (F)">Full screen</button>
         <button id="wakeBtn" title="Keep the screen on while reading">Stay awake</button>
         <button id="dlBtn" title="Save pages for offline reading">Download</button>
@@ -189,6 +195,26 @@ body.fs #bar{bottom:0}body.fs #thumbs{bottom:57px}
 .dlb{font-size:12px;color:var(--acc2);margin-top:4px;font-weight:600}
 .card.off{opacity:.4}
 #offBar{background:#2a2410;color:#ffd23f;text-align:center;padding:6px 12px;font-size:13px}
+#gridView{position:absolute;inset:0;z-index:4;background:var(--bg);display:flex;flex-direction:column}
+#gridHead{display:flex;gap:8px;align-items:center;padding:8px 14px;padding-top:max(8px,env(safe-area-inset-top));background:#0b0c10;border-bottom:1px solid var(--line)}
+#gridT{flex:1;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#gridBody{flex:1;overflow:auto;padding:4px 14px 40px;-webkit-overflow-scrolling:touch}
+.gsec{position:sticky;top:0;z-index:1;background:var(--bg);color:var(--dim);font:600 13px/1 Inter,sans-serif;padding:14px 0 8px;border-bottom:1px solid var(--line);margin-bottom:10px}
+.gg{display:grid;grid-template-columns:repeat(auto-fill,minmax(96px,1fr));gap:10px;margin-bottom:8px}
+.gt{position:relative;aspect-ratio:2/3;padding:0;border:0;border-radius:4px;overflow:hidden;background:#1f232c;min-height:0}
+.gt img{width:100%;height:100%;object-fit:cover;display:block}
+.gt .n{position:absolute;left:4px;bottom:3px;font-size:11px;background:#000b;color:#fff;padding:1px 5px;border-radius:3px}
+.gt .ok{position:absolute;right:4px;top:3px;font-size:11px;color:var(--acc2);text-shadow:0 0 3px #000}
+.gt.cur{outline:3px solid var(--acc);outline-offset:2px}
+#issList{display:grid;gap:6px;max-height:50vh;overflow:auto}
+.iss{display:flex;gap:6px;align-items:center}
+.iss .go{flex:1;text-align:left;display:flex;justify-content:space-between;gap:10px}
+.iss .go.cur{border-color:var(--acc)}
+.iss .go small{color:var(--dim)}
+#infoList{display:grid;grid-template-columns:auto 1fr;gap:6px 14px;margin:0 0 18px;max-height:60vh;overflow:auto}
+#infoList dt{color:var(--dim)}#infoList dd{margin:0;white-space:pre-wrap}
+.card.stack .cv{box-shadow:7px -5px 0 -1px #3a4050,14px -10px 0 -2px #2a2f3b,0 8px 24px #0009}
+.backb{margin-bottom:14px}
 #toast{position:absolute;left:50%;bottom:90px;transform:translateX(-50%);background:#000d;border:1px solid var(--line);padding:10px 16px;border-radius:10px;z-index:6;max-width:90%;text-align:center}
 </style>
   <div id="reauth" class="modal hide" role="dialog" aria-labelledby="reauthT">
@@ -221,9 +247,40 @@ body.fs #bar{bottom:0}body.fs #thumbs{bottom:57px}
       <div class="col">
         <button id="mFin" class="big">Mark finished</button>
         <button id="mUnread">Mark unread</button>
+        <button id="mInfo">Details</button>
         <button id="mRemove">Remove download from this device</button>
         <button id="mClose">Close</button>
       </div>
+    </div>
+  </div>
+  <div id="gridView" class="hide" role="dialog" aria-labelledby="gridT">
+    <div id="gridHead"><span id="gridT"></span><select id="gridJump" aria-label="Jump to issue"></select><button id="gridClose">Close</button></div>
+    <div id="gridBody"></div>
+  </div>
+  <div id="issDlg" class="modal hide" role="dialog" aria-labelledby="issT">
+    <div class="box">
+      <h2 id="issT">Issues</h2>
+      <p id="issText"></p>
+      <div id="issList"></div>
+      <div class="col" style="margin-top:12px">
+        <button id="issAdd" class="big"></button>
+        <button id="issClose">Close</button>
+      </div>
+    </div>
+  </div>
+  <div id="nameDlg" class="modal hide" role="dialog" aria-labelledby="nameT">
+    <div class="box">
+      <h2 id="nameT">Name this issue</h2>
+      <p id="nameText"></p>
+      <input id="nameIn" type="text" style="width:100%;font-size:16px;min-height:44px" aria-label="Issue name">
+      <div class="row" style="margin-top:14px"><button id="nameNo">Cancel</button><button id="nameYes" class="big">Save</button></div>
+    </div>
+  </div>
+  <div id="infoDlg" class="modal hide" role="dialog" aria-labelledby="infoT">
+    <div class="box">
+      <h2 id="infoT"></h2>
+      <dl id="infoList"></dl>
+      <div class="row"><button id="infoClose" class="big">Close</button></div>
     </div>
   </div>
   <div id="cfm" class="modal hide" role="dialog" aria-labelledby="cfmT">
@@ -363,7 +420,8 @@ async function readZipDir(id,size){
     out.push({n:name,m:method,c:csize,o:off,e:flags&1});
     p+=46+nl+xl+cl;
   }
-  return out.filter(e=>IMG.test(e.n)&&!/(^|\/)(__MACOSX|\.)/.test(e.n)).sort((a,b)=>coll.compare(a.n,b.n));
+  const ci=out.find(e=>/(^|\/)comicinfo\.xml$/i.test(e.n)&&!/__MACOSX/.test(e.n))||null;
+  return {pages:out.filter(e=>IMG.test(e.n)&&!/(^|\/)(__MACOSX|\.)/.test(e.n)).sort((a,b)=>coll.compare(a.n,b.n)),ci};
 }
 async function extractRemote(id,size,e){
   if(e.e)throw new Error('This comic is password-protected.');
@@ -386,7 +444,7 @@ async function extractRemote(id,size,e){
 }
 
 /* ---------------- Small on-device cache (covers, page lists) ---------------- */
-const idb=(()=>{let p=null;const open=()=>p||(p=new Promise((res,rej)=>{const r=indexedDB.open('comic-drive',2);r.onupgradeneeded=()=>{const d=r.result;for(const s of ['covers','dirs','pages','dl'])if(!d.objectStoreNames.contains(s))d.createObjectStore(s)};r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error)}));
+const idb=(()=>{let p=null;const open=()=>p||(p=new Promise((res,rej)=>{const r=indexedDB.open('comic-drive',3);r.onupgradeneeded=()=>{const d=r.result;for(const s of ['covers','dirs','pages','dl','thumbs'])if(!d.objectStoreNames.contains(s))d.createObjectStore(s)};r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error)}));
   const tx=(st,mode,fn)=>open().then(db=>new Promise((res,rej)=>{const t=db.transaction(st,mode),q=fn(t.objectStore(st));t.oncomplete=()=>res(q?.result);t.onerror=()=>rej(t.error);t.onabort=()=>rej(t.error)}));
   return{
     get:(st,k)=>tx(st,'readonly',s=>s.get(k)).catch(()=>undefined),
@@ -398,12 +456,56 @@ const idb=(()=>{let p=null;const open=()=>p||(p=new Promise((res,rej)=>{const r=
   }})();
 const pageKey=(id,i)=>id+':'+String(i).padStart(5,'0');
 const dirMem=new Map();
-async function getDir(f){
-  const k=f.id+'@'+f.modifiedTime;
+async function getFull(f){ // {pages, ci}
+  const k='v2|'+f.id+'@'+f.modifiedTime;
   if(dirMem.has(k))return dirMem.get(k);
   let d=await idb.get('dirs',k);
   if(!d){d=await readZipDir(f.id,+f.size);idb.put('dirs',k,d).catch(()=>{})}
   dirMem.set(k,d);return d;
+}
+async function getDir(f){return (await getFull(f)).pages}
+
+/* ---------------- ComicInfo.xml details ---------------- */
+const infoMem=new Map();
+let seriesMap=store.get('series',{}); // id -> {s,n} from ComicInfo, for stacks
+const CI_FIELDS=['Title','Series','Number','Count','Volume','Year','Month','Publisher','Imprint','Writer','Penciller','Inker','Colorist','Letterer','CoverArtist','Editor','Genre','Characters','StoryArc','Summary','PageCount','Notes'];
+async function getInfo(f){
+  const k='ci|'+f.id+'@'+f.modifiedTime;
+  if(infoMem.has(k))return infoMem.get(k);
+  let info=await idb.get('dirs',k);
+  if(!info){
+    const d=await getFull(f);info={};
+    if(d.ci){
+      try{
+        const xml=await (await extractRemote(f.id,+f.size,d.ci)).text();
+        const doc=new DOMParser().parseFromString(xml,'application/xml');
+        const kids=[...(doc.documentElement?.children||[])];
+        for(const name of CI_FIELDS){const el=kids.find(e=>e.tagName.toLowerCase()===name.toLowerCase());const v=el?.textContent.trim();if(v)info[name]=v}
+        info.bookmarks=[...doc.getElementsByTagName('Page')].filter(p=>p.getAttribute('Bookmark')).map(p=>({p:+p.getAttribute('Image'),name:p.getAttribute('Bookmark')})).filter(b=>b.p>=0);
+      }catch{}
+    }
+    idb.put('dirs',k,info).catch(()=>{});
+  }
+  infoMem.set(k,info);
+  if(info.Series){const was=seriesMap[f.id];if(!was||was.s!==info.Series||was.n!==(info.Number||null)){seriesMap[f.id]={s:info.Series,n:info.Number||null};store.set('series',seriesMap);clearTimeout(getInfo.t);getInfo.t=setTimeout(renderShelfIfVisible,400)}}
+  return info;
+}
+async function showInfo(f){
+  $('infoT').textContent=niceTitle(f.name);
+  const L=$('infoList');L.textContent='';
+  const add=(k,v)=>{if(v==null||v==='')return;const dt=document.createElement('dt');dt.textContent=k;const dd=document.createElement('dd');dd.textContent=v;L.append(dt,dd)};
+  add('Loading','…');$('infoDlg').classList.remove('hide');$('infoClose').focus();
+  let info={},n=null;
+  try{info=await getInfo(f);n=(await getDir(f)).length}catch(e){if(e instanceof NeedAuth){$('infoDlg').classList.add('hide');needAuth();return}}
+  L.textContent='';
+  const ser=info.Series?info.Series+(info.Number?' #'+info.Number:'')+(info.Count?' of '+info.Count:''):'';
+  add('Title',info.Title);add('Series',ser);add('Volume',info.Volume);
+  add('Published',[info.Month&&new Date(2000,+info.Month-1).toLocaleString(undefined,{month:'long'}),info.Year].filter(Boolean).join(' '));
+  add('Publisher',[info.Publisher,info.Imprint].filter(Boolean).join(' · '));
+  add('Writer',info.Writer);add('Pencils',info.Penciller);add('Inks',info.Inker);add('Colors',info.Colorist);add('Letters',info.Letterer);add('Cover',info.CoverArtist);add('Editor',info.Editor);
+  add('Story arc',info.StoryArc);add('Genre',info.Genre);add('Characters',info.Characters);add('Summary',info.Summary);
+  add('Pages',n);add('File size',gbs(+f.size));add('Folder',folders[f.parents?.[0]]||'');add('File',f.name);
+  if(!Object.keys(info).filter(k=>k!=='bookmarks').length)add('Note','This comic has no ComicInfo.xml details inside it.');
 }
 
 /* ---------------- Shelf ---------------- */
@@ -445,6 +547,7 @@ async function loadCover(f){
   let b=await idb.get('covers',k);
   if(!b){
     const d=await getDir(f);if(!d.length)return null;
+    getInfo(f).catch(()=>{});
     const raw=await extractRemote(f.id,+f.size,d[0]);
     const bmp=await createImageBitmap(raw);
     const w=300,h=Math.round(bmp.height*w/bmp.width);
@@ -452,6 +555,7 @@ async function loadCover(f){
     b=await new Promise(r=>c.toBlob(r,'image/jpeg',.8));
     if(b)idb.put('covers',k,b).catch(()=>{});
   }
+  if(!seriesMap[f.id])getInfo(f).catch(()=>{});
   return b?URL.createObjectURL(b):null;
 }
 function renderShelf(){
@@ -466,6 +570,16 @@ function renderShelf(){
   else if(!shown.length){msg.textContent='Nothing matches that search.';msg.classList.remove('hide')}
   else msg.classList.add('hide');
   const wrap=$('shelfWrap');wrap.textContent='';
+  if(seriesOpen){
+    const list=shown.filter(f=>skey(seriesOf(f).s)===seriesOpen).sort(byIssue);
+    if(!list.length){seriesOpen=null}
+    else{
+      const b=document.createElement('button');b.className='backb';b.textContent='‹ All comics';b.onclick=()=>{seriesOpen=null;renderShelf()};wrap.append(b);
+      const h=document.createElement('div');h.className='fold';h.textContent=`${seriesOf(list[0]).s} · ${list.length} issues`;wrap.append(h);
+      const g=document.createElement('div');g.className='shelf';for(const f of list)g.append(card(f));wrap.append(g);
+      msg.classList.add('hide');return;
+    }
+  }
   const groups=new Map();
   for(const f of shown){const g=f.parents?.[0]||'';if(!groups.has(g))groups.set(g,[]);groups.get(g).push(f)}
   const fin=shown.filter(f=>isFinished(f.id));
@@ -475,7 +589,17 @@ function renderShelf(){
     if(!list.length)return;
     const h=document.createElement('div');h.className='fold';h.textContent=label;wrap.append(h);
     const g=document.createElement('div');g.className='shelf';
-    for(const f of keepOrder?list:sortList(list))g.append(card(f));
+    if(keepOrder||term){for(const f of keepOrder?list:sortList(list))g.append(card(f))}
+    else{ // series with 2+ unfinished comics become one stack
+      const by=new Map();for(const f of list){const k=skey(seriesOf(f).s);if(!by.has(k))by.set(k,[]);by.get(k).push(f)}
+      const seen=new Set();
+      for(const f of sortList(list)){
+        const k=skey(seriesOf(f).s),m=by.get(k);
+        if(m.length<2){g.append(card(f));continue}
+        if(seen.has(k))continue;seen.add(k);
+        g.append(stackCard(k,m,shown.filter(x=>skey(seriesOf(x).s)===k)));
+      }
+    }
     wrap.append(g);
   };
   if(!term)section('Continue reading',reading,true);
@@ -486,6 +610,29 @@ function renderShelf(){
     h.onclick=()=>{S.finOpen=!S.finOpen;saveSettings();renderShelf()};wrap.append(h);
     if(S.finOpen){const g=document.createElement('div');g.className='shelf';for(const f of fin.sort((a,b)=>(prog[b.id].t||0)-(prog[a.id].t||0)))g.append(card(f));wrap.append(g)}
   }
+}
+let seriesOpen=null;
+function parseName(name){
+  let t=niceTitle(name).replace(/\(\d{4}\)/g,'').replace(/\s+/g,' ').trim();
+  const m=t.match(/^(.*?)[\s_\-:]*(?:#|No\.?\s*|Issue\s+|v(?=\d))?(\d{1,4}(?:\.\d+)?)(?:\s*\(?of\s*\d+\)?)?$/i);
+  if(m&&m[1].trim().length>1)return{s:m[1].trim(),n:m[2]};
+  return{s:t,n:null};
+}
+function seriesOf(f){const c=seriesMap[f.id];const p=parseName(f.name);return c?{s:c.s,n:c.n??p.n}:p}
+const skey=s=>s.toLowerCase().replace(/[^a-z0-9]+/g,'');
+const numOf=f=>{const n=parseFloat(seriesOf(f).n);return isNaN(n)?1e9:n};
+const byIssue=(a,b)=>(numOf(a)-numOf(b))||coll.compare(a.name,b.name);
+function stackCard(key,members,all){
+  const top=members.slice().sort(byIssue)[0];
+  const c=card(top);c.classList.add('stack');
+  const read=all.filter(f=>isFinished(f.id)).length;
+  c.querySelector('.t').textContent=seriesOf(top).s;
+  c.querySelector('.p').textContent=`${all.length} issues · ${read} read`;
+  c.querySelector('.cv').setAttribute('aria-label','Open series '+seriesOf(top).s);
+  c.querySelector('.cv').onclick=()=>{seriesOpen=key;renderShelf();$('shelfScreen').scrollTo(0,0)};
+  c.querySelector('.more')?.remove();c.querySelector('.done')?.remove();c.querySelector('.dlb')?.remove();
+  const pb=c.querySelector('.pb i');if(pb)pb.style.width=Math.round(read/all.length*100)+'%';
+  return c;
 }
 function isFinished(id){const p=prog[id];if(!p)return false;if(typeof p.f==='boolean')return p.f;return !!(p.total&&p.page>=p.total-1)}
 function sortList(list){
@@ -596,6 +743,142 @@ async function saveProgress(){
   if(progDirty)progTimer=setTimeout(saveProgress,3000);
 }
 
+/* ---------------- Issue markers, kept in marks.json in the same private app folder ---------------- */
+let marks=store.get('marks',{}),marksFile=null,marksTimer=null,marksDirty=false,marksBusy=false;
+async function findApp(name){const j=await (await api(`${API}/files?spaces=appDataFolder&q=${encodeURIComponent(`name='${name}'`)}&fields=files(id)`)).json();return j.files[0]?.id||null}
+function mergeMarks(remote){for(const [k,v] of Object.entries(remote||{}))if(!marks[k]||(v.t||0)>(marks[k].t||0))marks[k]=v;store.set('marks',marks)}
+async function loadMarks(){
+  if(!tokenOk()||!online())return;
+  try{if(!marksFile)marksFile=await findApp('marks.json');if(marksFile)mergeMarks(await (await api(`${API}/files/${marksFile}?alt=media`)).json())}catch{}
+}
+function setMarks(id,list){marks[id]={t:Date.now(),list};store.set('marks',marks);marksDirty=true;clearTimeout(marksTimer);marksTimer=setTimeout(saveMarks,800)}
+async function saveMarks(){
+  if(!marksDirty||marksBusy||!tokenOk())return;
+  marksBusy=true;marksDirty=false;
+  try{
+    if(!marksFile)marksFile=await findApp('marks.json');
+    if(marksFile){try{mergeMarks(await (await api(`${API}/files/${marksFile}?alt=media`)).json())}catch{}}
+    const body=JSON.stringify(marks);
+    if(marksFile)await api(`https://www.googleapis.com/upload/drive/v3/files/${marksFile}?uploadType=media`,{method:'PATCH',headers:{'Content-Type':'application/json'},body});
+    else{
+      const b='cdr'+Math.random().toString(36).slice(2);
+      const mp=`--${b}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify({name:'marks.json',parents:['appDataFolder']})}\r\n--${b}\r\nContent-Type: application/json\r\n\r\n${body}\r\n--${b}--`;
+      marksFile=(await (await api('https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id',{method:'POST',headers:{'Content-Type':'multipart/related; boundary='+b},body:mp})).json()).id;
+    }
+  }catch{marksDirty=true}
+  marksBusy=false;if(marksDirty)marksTimer=setTimeout(saveMarks,3000);
+}
+/* Where issue breaks come from: your own markers first, then bookmarks in ComicInfo.xml, then folders inside the file. */
+function markersOf(id,entries,info){
+  const own=marks[id]?.list;
+  if(own&&own.length)return own.map(m=>({...m,own:true})).sort((a,b)=>a.p-b.p);
+  if(info?.bookmarks?.length)return info.bookmarks.filter(b=>b.p<entries.length).sort((a,b)=>a.p-b.p);
+  const out=[];let last=null;
+  entries.forEach((e,i)=>{const d=e.n.includes('/')?e.n.slice(0,e.n.lastIndexOf('/')):'';if(d!==last){out.push({p:i,name:d.split('/').pop()||'Start'});last=d}});
+  return out.length>1?out:[];
+}
+function curMarks(){return src?markersOf(src.id,src.entries,src.info):[]}
+function issueAt(i){const m=curMarks();let r=null,k=-1;m.forEach((x,j)=>{if(x.p<=i){r=x;k=j}});return r?{...r,k,end:(m[k+1]?.p??total())-1}:null}
+function drawTicks(){
+  const t=$('ticks');t.textContent='';const n=total();if(n<2)return;
+  for(const m of curMarks()){if(m.p===0)continue;const i=document.createElement('i');i.style.left=(m.p/(n-1)*100)+'%';i.title=m.name;t.append(i)}
+}
+function openIssues(){
+  if(!src)return;
+  const m=curMarks(),here=issueAt(shown[0]??idx),L=$('issList');L.textContent='';
+  $('issText').textContent=m.length?(m[0].own?'Your issue markers. Tap one to jump there.':'Issue breaks found inside this file. Tap one to jump there.'):'No issue breaks yet. Go to the first page of an issue and tap the button below.';
+  m.forEach((x,j)=>{
+    const row=document.createElement('div');row.className='iss';
+    const go=document.createElement('button');go.className='go'+(here&&here.k===j?' cur':'');
+    const a=document.createElement('span');a.textContent=x.name;const b=document.createElement('small');b.textContent='p. '+(x.p+1);go.append(a,b);
+    go.onclick=()=>{$('issDlg').classList.add('hide');goTo(x.p)};row.append(go);
+    const ed=document.createElement('button');ed.textContent='Rename';ed.onclick=()=>renameMarker(x);row.append(ed);
+    const rm=document.createElement('button');rm.textContent='Remove';rm.onclick=()=>removeMarker(x);row.append(rm);
+    L.append(row);
+  });
+  const p=shown[0]??idx;$('issAdd').textContent=`Mark issue start at page ${p+1}`;
+  $('issDlg').classList.remove('hide');
+}
+function askName(text,val){
+  return new Promise(res=>{
+    $('nameText').textContent=text;$('nameIn').value=val||'';$('nameDlg').classList.remove('hide');setTimeout(()=>{$('nameIn').focus();$('nameIn').select()},50);
+    const done=v=>{$('nameDlg').classList.add('hide');$('nameYes').onclick=$('nameNo').onclick=$('nameIn').onkeydown=null;res(v)};
+    $('nameYes').onclick=()=>done($('nameIn').value.trim()||null);$('nameNo').onclick=()=>done(null);
+    $('nameIn').onkeydown=e=>{if(e.key==='Enter')done($('nameIn').value.trim()||null);if(e.key==='Escape')done(null)};
+  });
+}
+const ownList=()=>curMarks().map(({p,name})=>({p,name})); // editing file-based breaks copies them into your own list first
+async function addMarkerHere(){
+  const p=shown[0]??idx,list=ownList();
+  const name=await askName(`Starts at page ${p+1}.`,`Issue ${list.filter(x=>x.p<p).length+1}`);if(!name)return openIssues();
+  setMarks(src.id,[...list.filter(x=>x.p!==p),{p,name}].sort((a,b)=>a.p-b.p));afterMarks();openIssues();
+}
+async function renameMarker(x){
+  const name=await askName(`Starts at page ${x.p+1}.`,x.name);if(!name)return openIssues();
+  setMarks(src.id,ownList().map(m=>m.p===x.p?{p:m.p,name}:m));afterMarks();openIssues();
+}
+async function removeMarker(x){
+  $('issDlg').classList.add('hide');
+  const ok=await confirmBox('Remove marker?',`This removes the “${x.name}” marker at page ${x.p+1}. No pages or files are touched.`);
+  if(ok){setMarks(src.id,ownList().filter(m=>m.p!==x.p));afterMarks()}
+  openIssues();
+}
+function afterMarks(){drawTicks();showIssueTitle();if(!$('gridView').classList.contains('hide'))buildGrid()}
+function showIssueTitle(){
+  if(!src)return;const i=issueAt(shown[0]??idx);
+  $('title').textContent=niceTitle(src.name)+(i?` · ${i.name} (p. ${(shown[0]??idx)-i.p+1} of ${i.end-i.p+1})`:'');
+}
+
+/* ---------------- Page grid ---------------- */
+let gridGen=0,gridIO=null,thumbQ=[],thumbBusy=0;
+function openGrid(){if(!src)return;$('gridView').classList.remove('hide');buildGrid()}
+function closeGrid(){$('gridView').classList.add('hide');gridGen++;thumbQ=[];gridIO?.disconnect();for(const im of $('gridBody').querySelectorAll('img'))URL.revokeObjectURL(im.src);$('gridBody').textContent=''}
+function buildGrid(){
+  const my=++gridGen,body=$('gridBody'),n=total();
+  for(const im of body.querySelectorAll('img'))URL.revokeObjectURL(im.src);
+  body.textContent='';thumbQ=[];gridIO?.disconnect();
+  gridIO=new IntersectionObserver(es=>{for(const e of es){if(e.isIntersecting){gridIO.unobserve(e.target);thumbQ.push(e.target);pumpThumbs(my)}}},{root:body,rootMargin:'500px 0px'});
+  $('gridT').textContent=niceTitle(src.name)+` · ${n} pages`;
+  const m=curMarks(),secs=m.length?m.map((x,j)=>({name:x.name,a:x.p,b:(m[j+1]?.p??n)-1})):[{name:'',a:0,b:n-1}];
+  if(m.length&&m[0].p>0)secs.unshift({name:'Front matter',a:0,b:m[0].p-1});
+  const J=$('gridJump');J.replaceChildren(new Option(m.length?'Jump to issue…':'No issue markers',''));J.disabled=!m.length;
+  const curP=new Set(shown.length?shown:[idx]);
+  secs.forEach((sc,si)=>{
+    if(sc.name){const h=document.createElement('div');h.className='gsec';h.dataset.sec=si;h.textContent=`${sc.name} · pages ${sc.a+1}–${sc.b+1}`;body.append(h);J.append(new Option(sc.name,si))}
+    const g=document.createElement('div');g.className='gg';
+    for(let i=sc.a;i<=sc.b;i++){
+      const t=document.createElement('button');t.className='gt'+(curP.has(i)?' cur':'');t.dataset.i=i;t.setAttribute('aria-label','Page '+(i+1));
+      const nn=document.createElement('span');nn.className='n';nn.textContent=i+1;t.append(nn);
+      if(ahead.have.has(pageKey(src.id,i))){const ok=document.createElement('span');ok.className='ok';ok.textContent='✓';t.append(ok)}
+      t.onclick=()=>{closeGrid();goTo(i)};
+      g.append(t);gridIO.observe(t);
+    }
+    body.append(g);
+  });
+  requestAnimationFrame(()=>body.querySelector('.gt.cur')?.scrollIntoView({block:'center'}));
+}
+function pumpThumbs(my){
+  const lim=online()?3:6;
+  while(thumbBusy<lim&&thumbQ.length&&my===gridGen){
+    const el=thumbQ.shift(),i=+el.dataset.i,s=src;if(!s)return;
+    const r=el.getBoundingClientRect(),br=$('gridBody').getBoundingClientRect();
+    if(r.bottom<br.top-900||r.top>br.bottom+900){gridIO.observe(el);continue} // scrolled far past it: wait until it's back
+    thumbBusy++;
+    getThumb(s,i).then(b=>{if(b&&my===gridGen){const im=document.createElement('img');im.alt='';im.src=URL.createObjectURL(b);el.prepend(im)}}).catch(e=>{if(e instanceof NeedAuth){closeGrid();needAuth()}}).finally(()=>{thumbBusy--;pumpThumbs(my)});
+  }
+}
+async function getThumb(s,i){
+  const k=pageKey(s.id,i);
+  let t=await idb.get('thumbs',k);if(t)return t;
+  let b=await idb.get('pages',k);
+  if(!b){if(urls.has(i))b=await (await fetch(urls.get(i))).blob();else{if(!online())return null;b=await extractRemote(s.id,s.size,s.entries[i])}}
+  const bmp=await createImageBitmap(b);const w=180,h=Math.round(bmp.height*w/bmp.width);
+  const c=document.createElement('canvas');c.width=w;c.height=h;c.getContext('2d').drawImage(bmp,0,0,w,h);bmp.close?.();
+  t=await new Promise(r=>c.toBlob(r,'image/jpeg',.72));
+  if(t)idb.put('thumbs',k,t).catch(()=>{});
+  return t;
+}
+
 /* ---------------- Reader ---------------- */
 let src=null,idx=0,zoom=1,shown=[],urls=new Map(),pending=new Map(),dims=new Map(),rTok=0;
 const total=()=>src?src.entries.length:0;
@@ -635,12 +918,14 @@ async function openComic(f,page){
     if(page==null)await Promise.race([refreshProgress(),new Promise(r=>setTimeout(r,2500))]);
     const entries=await getDir(f);
     if(!entries.length)throw new Error('No pages were found in this file.');
-    src={id:f.id,size:+f.size,name:f.name,entries,dl:offlineOk||dlJob?.id===f.id};
+    src={id:f.id,size:+f.size,name:f.name,entries,dl:offlineOk||dlJob?.id===f.id,info:null};
+    const s0=src;
+    Promise.all([getInfo(f).catch(()=>null),loadMarks()]).then(([info])=>{if(src===s0){s0.info=info;drawTicks();showIssueTitle()}});
     idx=Math.min(Math.max(page??prog[f.id]?.page??0,0),entries.length-1);zoom=1;
     updateDlBtn();
     $('slider').max=entries.length;
     ahead.have=new Set(await idb.keys('pages',pageKey(f.id,0),pageKey(f.id,99999)));ahead.id=f.id;ahead.warned=false;
-    buildThumbs();applySettings();render();keepAwake();
+    buildThumbs();applySettings();render();keepAwake();drawTicks();
   }catch(e){
     if(e instanceof NeedAuth){store.set('resume',{id:f.id,page:page??0});needAuth();return}
     $('loading').textContent='Could not open this comic: '+e.message;
@@ -649,7 +934,8 @@ async function openComic(f,page){
 function closeReader(){
   if(src)saveProgress();
   src=null;cur=null;shown=[];rTok++;resetCaches();ahead.gen++;ahead.id=null;releaseAwake();
-  $('pages').replaceChildren();$('thumbs').textContent='';
+  $('pages').replaceChildren();$('thumbs').textContent='';$('ticks').textContent='';
+  if(!$('gridView').classList.contains('hide'))closeGrid();
   $('title').textContent='';document.title='Comic Drive Reader';
   if(document.fullscreenElement)document.exitFullscreen().catch(()=>{});
 }
@@ -685,7 +971,7 @@ async function render(){
   $('count').textContent=ids.length>1?`${ids[0]+1}–${last+1} / ${n}`:`${ids[0]+1} / ${n}`;
   $('slider').value=ids[0]+1;
   $('prev').disabled=ids[0]===0;$('next').disabled=last>=n-1;
-  markThumb();setProgress(src.id,ids[0],n,last>=n-1);trimCache();autoAhead();
+  markThumb();setProgress(src.id,ids[0],n,last>=n-1);trimCache();autoAhead();showIssueTitle();
   for(let k=1;k<=3;k++)if(last+k<n)pageUrl(last+k).catch(()=>{});
 }
 function layout(){
@@ -887,6 +1173,10 @@ $('search').oninput=renderShelf;$('folderSel').onchange=renderShelf;
 $('sortSel').value=S.sort;$('sortSel').onchange=e=>{S.sort=e.target.value;saveSettings();renderShelf()};
 $('mFin').onclick=()=>markRead(menuF,true);$('mUnread').onclick=()=>markRead(menuF,false);
 $('mClose').onclick=()=>$('menuDlg').classList.add('hide');
+$('mInfo').onclick=()=>{$('menuDlg').classList.add('hide');showInfo(menuF)};
+$('infoBtn').onclick=()=>{if(cur)showInfo(cur)};$('infoClose').onclick=()=>$('infoDlg').classList.add('hide');
+$('gridBtn').onclick=openGrid;$('gridClose').onclick=closeGrid;$('gridJump').onchange=e=>{const el=$('gridBody').querySelector(`[data-sec="${e.target.value}"]`);el?.scrollIntoView();e.target.value=''};
+$('issBtn').onclick=openIssues;$('issClose').onclick=()=>$('issDlg').classList.add('hide');$('issAdd').onclick=addMarkerHere;
 $('mRemove').onclick=()=>{$('menuDlg').classList.add('hide');removeDownload(menuF)};
 $('wakeBtn').onclick=()=>{S.wake=!S.wake;applySettings();if(S.wake)keepAwake();else releaseAwake();toast(S.wake?'Screen will stay on while you read.':'Screen can dim normally.')};
 $('aheadSel').onchange=e=>{S.ahead=+e.target.value;saveSettings();if(S.ahead)autoAhead();else ahead.gen++};
@@ -961,6 +1251,10 @@ stage.addEventListener('wheel',e=>{if(e.ctrlKey){e.preventDefault();zoomAt(zoom*
 new ResizeObserver(()=>layout()).observe(stage);
 addEventListener('keydown',e=>{
   if(e.metaKey||e.ctrlKey||e.altKey||/INPUT|SELECT/.test(e.target.tagName)||!src)return;
+  if(!$('gridView').classList.contains('hide')){if(e.key==='Escape'||/^[gG]$/.test(e.key))closeGrid();return}
+  if(document.querySelector('.modal:not(.hide)'))return;
+  if(/^[gG]$/.test(e.key)){openGrid();return}
+  if(/^[iI]$/.test(e.key)){openIssues();return}
   const k=e.key,fwd=S.rtl?'ArrowLeft':'ArrowRight',back=S.rtl?'ArrowRight':'ArrowLeft';
   const atBottom=stage.scrollTop+stage.clientHeight>=stage.scrollHeight-4,atTop=stage.scrollTop<=2;
   if(k===fwd||k==='PageDown'){e.preventDefault();go(1)}
@@ -1001,6 +1295,7 @@ if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(
   show('shelfScreen');updateHeader();
   if(files.length)renderShelf();
   try{await loadProgress()}catch(e){if(e instanceof NeedAuth){needAuth();return}}
+  loadMarks();
   await loadShelf();
   updateHeader();
   resume();resumeDl();
