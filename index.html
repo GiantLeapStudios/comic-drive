@@ -135,13 +135,14 @@ body.idle #stage:hover .hint{opacity:0}
 #thumbs button.cur{background:var(--acc);border-color:var(--acc);color:#fff}
 #bar{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:8px 12px;padding-bottom:max(8px,env(safe-area-inset-bottom));background:#0b0c10;border-top:1px solid var(--line)}
 #bar .grp{display:flex;gap:8px;align-items:center}
-#bar{gap:10px;padding:10px 14px;padding-bottom:max(10px,env(safe-area-inset-bottom));touch-action:none}
-#bar button,#bar select{min-height:48px}
+#bar{gap:12px;padding:14px 16px;padding-bottom:max(14px,env(safe-area-inset-bottom));touch-action:none}
+#bar button,#bar select{min-height:56px;padding:0 16px;font-size:16px}
+#bar #slider{height:56px}
 #bar,#thumbs{transition:transform .22s ease,opacity .22s}
 body.barGoing #bar,body.barGoing #thumbs{transform:translateY(110%);opacity:0}
 body.barHidden #bar,body.barHidden #thumbs{display:none}
-#barHandle{position:absolute;left:50%;bottom:calc(16px + env(safe-area-inset-bottom));transform:translateX(-50%);width:96px;height:40px;padding:0;border:0;background:none;z-index:3;touch-action:none;display:grid;place-items:center}
-#barHandle i{display:block;width:56px;height:6px;border-radius:3px;background:#ffffff8c;box-shadow:0 0 0 1px #0006}
+#barHandle{position:absolute;left:50%;bottom:calc(64px + env(safe-area-inset-bottom));transform:translateX(-50%);width:140px;height:60px;padding:0;border:0;background:none;z-index:3;touch-action:none;display:grid;place-items:center}
+#barHandle i{display:block;width:76px;height:8px;border-radius:4px;background:#ffffff8c;box-shadow:0 0 0 1px #0006}
 #bar button{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}
 #sw{flex:1 1 200px;position:relative;display:flex;align-items:center}
 #slider{flex:1;accent-color:var(--acc);height:40px;padding:0;border:0;background:none}
@@ -227,7 +228,8 @@ body.fs #bar{bottom:0}body.fs #thumbs{bottom:70px}
 #infoList dt{color:var(--dim)}#infoList dd{margin:0;white-space:pre-wrap}
 .card.stack .cv{box-shadow:7px -5px 0 -1px #3a4050,14px -10px 0 -2px #2a2f3b,0 8px 24px #0009}
 .backb{margin-bottom:14px}
-#toast{position:absolute;left:50%;bottom:90px;transform:translateX(-50%);background:#000d;border:1px solid var(--line);padding:10px 16px;border-radius:10px;z-index:6;max-width:90%;text-align:center}
+body.barHidden #toast{bottom:150px}
+#toast{pointer-events:none;position:absolute;left:50%;bottom:90px;transform:translateX(-50%);background:#000d;border:1px solid var(--line);padding:10px 16px;border-radius:10px;z-index:6;max-width:90%;text-align:center}
 </style>
   <div id="reauth" class="modal hide" role="dialog" aria-labelledby="reauthT">
     <div class="box">
@@ -1350,7 +1352,7 @@ async function runAhead(my){
 function setBar(hidden,quiet){
   S.barHidden=hidden;saveSettings();
   const b=document.body;clearTimeout(setBar.t);
-  if(hidden){b.classList.add('barGoing');setBar.t=setTimeout(()=>{b.classList.add('barHidden');b.classList.remove('barGoing');$('barHandle').classList.remove('hide');layout();if(!quiet&&!store.get('barTip',false)){store.set('barTip',true);toast('Controls hidden. Swipe up on the handle at the bottom (or tap it) to bring them back.',5000)}},220)}
+  if(hidden){b.classList.add('barGoing');setBar.t=setTimeout(()=>{b.classList.add('barHidden');b.classList.remove('barGoing');$('barHandle').classList.remove('hide');layout();if(!quiet&&!store.get('barTip',false)){store.set('barTip',true);toast('Controls hidden. Swipe up on the page, or tap the handle, to bring them back.',5000)}},220)}
   else{$('barHandle').classList.add('hide');b.classList.add('barGoing');b.classList.remove('barHidden');void $('bar').offsetHeight;b.classList.remove('barGoing');setTimeout(layout,240)}
 }
 function swipeY(el,fn){ // calls fn(dy) for a mostly vertical swipe
@@ -1505,6 +1507,7 @@ const endPtr=e=>{
   if(e.type==='pointercancel'||g.pinched)return;
   const dx=e.clientX-g.x,dy=e.clientY-g.y;
   const canPanX=stage.scrollWidth>stage.clientWidth+2;
+  if(S.barHidden&&dy<-50&&Math.abs(dy)>Math.abs(dx)*1.5&&(S.guided||stage.scrollHeight<=stage.clientHeight+2)){setBar(false);return} // swipe up on the page: controls back
   if(g.type!=='mouse'&&!canPanX&&Math.abs(dx)>50&&Math.abs(dx)>Math.abs(dy)*1.5){go(((dx<0)!==S.rtl)?1:-1);return}
   if(Math.abs(dx)>=10||Math.abs(dy)>=10)return;
   const r=stage.getBoundingClientRect(),fx=(e.clientX-r.left)/r.width,now=performance.now();
