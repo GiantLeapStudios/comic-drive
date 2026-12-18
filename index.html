@@ -112,6 +112,7 @@ main{flex:1;position:relative;display:flex;flex-direction:column;min-height:0}
         <input id="search" type="search" placeholder="Search titles" aria-label="Search titles">
       </div>
       <div id="shelfMsg">Looking through your Drive…</div>
+      <button id="streakBox" class="hide" aria-label="Your reading streak — open stats"></button>
       <div id="resumeBan" class="hide"></div>
       <div id="shelfWrap"></div>
     </div>
@@ -234,6 +235,32 @@ body.fs #bar{bottom:0}body.fs #thumbs{bottom:70px}
 .newb{position:absolute;top:8px;left:8px;background:var(--acc2);color:#04121c;font:700 11px/1 Inter,sans-serif;letter-spacing:.5px;padding:5px 7px;border-radius:5px;pointer-events:none;z-index:1}
 .card{position:relative}
 #nameDlg,#cfm{z-index:7}
+
+/* ---------- Streaks, medals, freezes, points, badges ---------- */
+#streakBox{display:flex;align-items:center;gap:14px;width:100%;text-align:left;background:#1b1e26;border:1px solid var(--line);border-radius:14px;padding:12px 14px;margin-bottom:14px;min-height:72px}
+#streakBox.hide{display:none}
+#streakBox svg{flex:none}
+#streakBox .sb1{flex:1;min-width:0}#streakBox b{display:block;font-size:18px}#streakBox span{color:var(--dim);font-size:14px}
+#streakBox .chips{display:flex;gap:8px;flex:none;font-weight:600;font-size:15px}
+#streakBox .chips i{font-style:normal;background:#ffffff0d;border:1px solid var(--line);border-radius:999px;padding:4px 10px}
+#streakBox.done{border-color:#7a5a12;background:linear-gradient(90deg,#2a2210,#1b1e26)}
+.goals{display:flex;flex-wrap:wrap;gap:6px;margin:4px 0 14px}.goals button{min-height:44px;flex:1 1 56px}
+.gsec{font:600 13px/1.2 Inter,sans-serif;color:var(--dim);margin:16px 0 8px}
+.buyrow{display:flex;gap:10px;align-items:center;margin:-6px 0 6px;flex-wrap:wrap}.buyrow small{color:var(--dim)}
+.cal{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px;margin-bottom:6px;max-width:330px}
+.cal i{aspect-ratio:1;border-radius:5px;background:#ffffff0d;display:grid;place-items:center;font-style:normal;font-size:11px;color:#ffffff99}
+.cal i.met{background:#2f6b45}.cal i.bronze{background:#a0673a}.cal i.silver{background:#8e99a8}.cal i.gold{background:#e6b422;color:#2a1f00}
+.cal i.frozen{background:#2b5d86}.cal i.missed{background:#4a1f1f}.cal i.today{outline:2px solid var(--acc);outline-offset:-2px}.cal i.pre{opacity:.25}
+.legend{display:flex;flex-wrap:wrap;gap:4px 12px;font-size:12px;color:var(--dim);margin-bottom:6px}.legend span::before{content:'';display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:5px;background:var(--c);vertical-align:-1px}
+.badges{display:grid;grid-template-columns:repeat(auto-fill,minmax(96px,1fr));gap:8px}
+.badge{border:1px solid var(--line);border-radius:10px;padding:10px 6px;text-align:center;font-size:12px;color:var(--dim)}
+.badge b{display:block;font-size:26px;line-height:1.2;filter:grayscale(1);opacity:.35}.badge.got{color:var(--ink);border-color:#6a5420;background:#2a2210}.badge.got b{filter:none;opacity:1}
+#statsDlg .box{max-height:88vh;overflow:auto}
+.cheerbox{text-align:center;position:relative;z-index:1}#cheerIcon{font-size:64px;line-height:1.1;margin-bottom:6px}
+#cheer{z-index:8;overflow:hidden}
+#confetti{position:absolute;inset:0;pointer-events:none}
+#confetti i{position:absolute;top:-20px;width:9px;height:14px;border-radius:2px;animation:fall linear forwards}
+@keyframes fall{to{transform:translateY(110vh) rotate(720deg)}}
 
 /* ---------- Phone layout (narrower than 600 pt, or shorter than 500 pt as in phone landscape; set by script as body.phone) ---------- */
 #moreBtn{display:none}
@@ -402,9 +429,19 @@ body.barHidden #toast{bottom:150px}
   <div id="statsDlg" class="modal hide" role="dialog" aria-labelledby="statsT">
     <div class="box wide">
       <h2 id="statsT">Reading stats</h2>
+      <div id="gameBody"></div>
       <div id="statsBody"></div>
       <p class="small">Counts pages you turn and time you're actively reading, on all your devices. Idle time doesn't count.</p>
       <div class="row" style="margin-top:14px"><button id="statsClose" class="big">Done</button></div>
+    </div>
+  </div>
+  <div id="cheer" class="modal hide" role="dialog" aria-labelledby="cheerT">
+    <div id="confetti" aria-hidden="true"></div>
+    <div class="box cheerbox">
+      <div id="cheerIcon"></div>
+      <h2 id="cheerT"></h2>
+      <p id="cheerText"></p>
+      <div class="row" style="justify-content:center"><button id="cheerOk" class="big">Keep reading</button></div>
     </div>
   </div>
   <div id="toast" class="hide" role="status"></div>
@@ -815,7 +852,7 @@ function renderShelf(){
   else if(!shown.length){msg.textContent='Nothing matches that search.';msg.classList.remove('hide')}
   else msg.classList.add('hide');
   const wrap=$('shelfWrap');wrap.textContent='';
-  renderResume(!seriesOpen&&!term);
+  renderResume(!seriesOpen&&!term);renderStreak(!seriesOpen&&!term);
   if(seriesOpen){
     const list=shown.filter(f=>skey(seriesOf(f).s)===seriesOpen).sort(byIssue);
     if(!list.length){seriesOpen=null}
@@ -1767,7 +1804,7 @@ function renderResume(show){
 const devId=store.get('devId',null)||(()=>{const d=Math.random().toString(36).slice(2,10);store.set('devId',d);return d})();
 const dayKey=(d=new Date())=>`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
 let statLast=null,pageSince=Date.now(),lastTouch=Date.now();
-function bump(field,n){const k=dayKey()+'|'+devId,v=Object.assign({p:0,s:0},stats.data[k]);v[field]+=n;stats.set(k,v)}
+function bump(field,n){const k=gameDay()+'|'+devId,v=Object.assign({p:0,s:0},stats.data[k]);v[field]+=n;stats.set(k,v)}
 function statPage(ids){
   const p=ids[0];pageSince=Date.now();lastTouch=Date.now();
   // only normal page turns count; jumps (slider, bookmarks, issues) don't
@@ -1779,7 +1816,7 @@ setInterval(()=>{
   if(!src||document.hidden||$('reader').classList.contains('hide'))return;
   const now=Date.now();
   if(now-lastTouch>90e3||now-pageSince>180e3)return;
-  bump('s',15);
+  bump('s',15);checkGoal();
 },15000);
 function statDays(){ // {day:{p,s}} summed over devices
   const out={};for(const [k,v] of Object.entries(stats.data)){const d=k.split('|')[0];out[d]=out[d]||{p:0,s:0};out[d].p+=v.p||0;out[d].s+=v.s||0}return out;
@@ -1787,8 +1824,8 @@ function statDays(){ // {day:{p,s}} summed over devices
 const fmtTime=s=>s>=3600?`${Math.floor(s/3600)} h ${Math.round(s%3600/60)} min`:`${Math.round(s/60)} min`;
 async function openStats(){
   $('statsBody').textContent='Loading…';$('statsDlg').classList.remove('hide');
-  await stats.load();
-  const days=statDays(),today=new Date(),week=[];
+  await Promise.all([stats.load(),game.load()]);renderGame();
+  const days=statDays(),today=new Date(Date.now()-3*36e5),week=[];
   for(let i=6;i>=0;i--){const d=new Date(today);d.setDate(d.getDate()-i);const k=dayKey(d);week.push({k,lbl:d.toLocaleDateString(undefined,{weekday:'short'}),...(days[k]||{p:0,s:0})})}
   const wp=week.reduce((a,x)=>a+x.p,0),ws=week.reduce((a,x)=>a+x.s,0);
   let streak=0;{const d=new Date(today);if(!(days[dayKey(d)]?.p))d.setDate(d.getDate()-1);while(days[dayKey(d)]?.p){streak++;d.setDate(d.getDate()-1)}}
@@ -1802,7 +1839,7 @@ async function openStats(){
     const c=document.createElement('div');c.className='kpi';const bb=document.createElement('b');bb.textContent=v;const sp=document.createElement('span');sp.textContent=l;c.append(bb,sp);k.append(c)}
   const max=Math.max(1,...week.map(x=>x.p));
   const w=document.createElement('div');w.className='week';
-  for(const x of week){const c=document.createElement('div');if(x.k===dayKey())c.classList.add('today');const n=document.createElement('span');n.textContent=x.p||'';const i=document.createElement('i');i.style.height=Math.round(x.p/max*90)+'%';const l=document.createElement('span');l.textContent=x.lbl;c.append(n,i,l);c.title=`${x.p} pages · ${fmtTime(x.s)}`;w.append(c)}
+  for(const x of week){const c=document.createElement('div');if(x.k===gameDay())c.classList.add('today');const n=document.createElement('span');n.textContent=x.p||'';const i=document.createElement('i');i.style.height=Math.round(x.p/max*90)+'%';const l=document.createElement('span');l.textContent=x.lbl;c.append(n,i,l);c.title=`${x.p} pages · ${fmtTime(x.s)}`;w.append(c)}
   const cap=document.createElement('p');cap.className='small';cap.style.margin='0 0 4px';cap.textContent='Pages read, last 7 days';
   b.append(k,cap,w);
 }
@@ -1815,6 +1852,158 @@ $('warmR').oninput=e=>{S.warm=+e.target.value;applyLight();saveSettings()};
 $('lightReset').onclick=()=>{S.dim=0;S.warm=0;applyLight();saveSettings()};
 $('statsBtn').onclick=openStats;$('statsClose').onclick=()=>$('statsDlg').classList.add('hide');
 addEventListener('keydown',e=>{if(src&&!e.metaKey&&!e.ctrlKey&&!e.altKey&&/^[kK]$/.test(e.key)&&!/INPUT|SELECT/.test(e.target.tagName)&&$('nameDlg').classList.contains('hide'))openBookmarks()});
+
+/* ---------------- Streaks, medals, freezes, points and badges ----------------
+   Everything is replayed from two inputs, so devices can never disagree:
+   - minutes read per day (stats.json, summed over devices)
+   - game.json: start day, goal history, freeze purchases (one key each).
+   A "day" ends at 3 AM. You start with 2 freezes (max 2); a missed day uses one automatically. */
+const game=syncFile('game.json','game',1500);
+const gameDay=()=>dayKey(new Date(Date.now()-3*36e5));
+const GOALS=[10,15,20,30,60],FREEZE_COST=100,MAX_FREEZE=2;
+const MEDALS=[{id:'gold',min:60,pts:20,icon:'🥇',name:'Gold'},{id:'silver',min:30,pts:10,icon:'🥈',name:'Silver'},{id:'bronze',min:20,pts:5,icon:'🥉',name:'Bronze'}];
+const STREAK_BONUS={7:25,30:50,100:100,365:200};
+const addDay=(d,n)=>{const x=new Date(d+'T12:00');x.setDate(x.getDate()+n);return dayKey(x)};
+const medalOf=m=>MEDALS.find(x=>m>=x.min)||null;
+function initGame(){if(!game.data.start)game.set('start',{day:gameDay()});if(!game.data.goal)game.set('goal',{hist:[{from:'0000',goal:15}]})}
+function goalOn(day){const h=(game.data.goal?.hist||[{from:'0000',goal:15}]).filter(x=>x.from<=day).sort((a,b)=>a.from<b.from?-1:1);return h.length?h[h.length-1].goal:15}
+function setGoal(g){const h=(game.data.goal?.hist||[]).filter(x=>x.from!==gameDay());h.push({from:gameDay(),goal:g});game.set('goal',{hist:h});renderGame();renderShelfIfVisible();checkGoal(true)}
+function minutesByDay(){const out={};for(const [k,v] of Object.entries(stats.data)){const d=k.split('|')[0];out[d]=(out[d]||0)+(v.s||0)/60}return out}
+function replay(){
+  const today=gameDay(),start=game.data.start?.day||today,mins=minutesByDay();
+  const buys=Object.entries(game.data).filter(([k])=>k.startsWith('buy_')).map(([,v])=>v.day).sort();
+  let freezes=MAX_FREEZE,points=0 /* POWs */,streak=0,best=0,goldRun=0,streakStart=start;
+  const cal={},events=[],earned={};
+  for(let d=start;d<=today;d=addDay(d,1)){
+    const m=mins[d]||0,g=goalOn(d),med=medalOf(m);
+    if(m>=g){
+      if(streak===0)streakStart=d;
+      streak++;points+=10+(med?med.pts:0)+(STREAK_BONUS[streak]||0);cal[d]=med?med.id:'met';
+      for(const n of [7,30,100,365])if(streak===n&&!earned['s'+n])earned['s'+n]=d;
+      if(med?.id==='gold'&&!earned.gold1)earned.gold1=d;
+    }else if(d===today)cal[d]='today';
+    else if(freezes>0&&streak>0){freezes--;cal[d]='frozen';events.push(d)}
+    else{if(streak>0)events.push('lost:'+d);streak=0;cal[d]=m>0?'short':'missed'}
+    goldRun=med?.id==='gold'?goldRun+1:0;if(goldRun>=7&&!earned.goldweek)earned.goldweek=d;
+    best=Math.max(best,streak);
+    for(const b of buys.filter(x=>x===d))if(freezes<MAX_FREEZE&&points>=FREEZE_COST){freezes++;points-=FREEZE_COST}
+  }
+  const todayMin=mins[today]||0,goal=goalOn(today);
+  return {today,start,streak,best,freezes,points,cal,events,earned,todayMin,goal,met:todayMin>=goal,streakStart,mins};
+}
+function badgeList(r){
+  const pages=Object.values(stats.data).reduce((a,v)=>a+(v.p||0),0);
+  const finished=Object.values(prog).filter(p=>p.f||(p.total&&p.page>=p.total-1));
+  return [
+    ['🔥','7-day streak',!!r.earned.s7],['🔥','30-day streak',!!r.earned.s30],['🏆','100-day streak',!!r.earned.s100],['👑','365-day streak',!!r.earned.s365],
+    ['🥇','First Gold day',!!r.earned.gold1],['🌟','Gold week',!!r.earned.goldweek],
+    ['📄','1,000 pages',pages>=1000],['📚','10,000 pages',pages>=10000],
+    ['✅','First book finished',finished.length>0],['🦸','First omnibus finished',finished.some(p=>p.total>=300)]
+  ];
+}
+function ring(min,goal,size){
+  const r=size/2-5,c=2*Math.PI*r,f=Math.min(1,min/goal);
+  return `<svg width="${size}" height="${size}" viewBox="0 0 ${size} ${size}" aria-hidden="true"><circle cx="${size/2}" cy="${size/2}" r="${r}" fill="none" stroke="#ffffff1a" stroke-width="6"/><circle cx="${size/2}" cy="${size/2}" r="${r}" fill="none" stroke="${f>=1?'#e6b422':'#ff5a4e'}" stroke-width="6" stroke-linecap="round" stroke-dasharray="${(c*f).toFixed(1)} ${c.toFixed(1)}" transform="rotate(-90 ${size/2} ${size/2})"/><text x="50%" y="54%" text-anchor="middle" dominant-baseline="middle" fill="#eef0f4" font-size="15" font-weight="700" font-family="Inter,sans-serif">${f>=1?'✓':Math.floor(min)}</text></svg>`;
+}
+function renderStreak(show){
+  const el=$('streakBox');
+  if(!show||!game.data.start){el.classList.add('hide');return}
+  const r=replay();
+  el.innerHTML=ring(r.todayMin,r.goal,52)+'<div class="sb1"><b></b><span></span></div><div class="chips"><i></i><i></i></div>';
+  el.querySelector('b').textContent=r.streak?`🔥 ${r.streak}-day streak`:'🔥 Start a streak today';
+  const med=medalOf(r.todayMin);
+  el.querySelector('span').textContent=r.met?`Goal done today${med?' · '+med.icon+' '+med.name:''} · ${Math.floor(r.todayMin)} min`:`${Math.floor(r.todayMin)} of ${r.goal} min today`;
+  const ch=el.querySelectorAll('.chips i');ch[0].textContent='❄️ '+r.freezes;ch[0].title='Streak freezes';ch[1].textContent='💥 '+r.points;ch[1].title='POWs (spend 100 on a streak freeze)';
+  el.classList.toggle('done',r.met);el.classList.remove('hide');
+}
+function renderGame(){
+  const r=replay(),b=$('gameBody');b.textContent='';
+  const h=(t)=>{const x=document.createElement('div');x.className='gsec';x.textContent=t;b.append(x)};
+  h('Daily goal (keeps your streak alive)');
+  const gs=document.createElement('div');gs.className='goals';
+  for(const g of GOALS){const x=document.createElement('button');x.textContent=g===60?'1 hr':g+' min';if(g===r.goal)x.classList.add('on');x.onclick=()=>setGoal(g);gs.append(x)}
+  b.append(gs);
+  const k=document.createElement('div');k.className='kpis';
+  for(const [v,l] of [[`🔥 ${r.streak}`,`day streak · best ${r.best}`],[`${Math.floor(r.todayMin)} / ${r.goal} min`,r.met?'today · goal done ✓':'today'],[`❄️ ${r.freezes} of ${MAX_FREEZE}`,'streak freezes'],[`💥 ${r.points}`,'POWs']]){
+    const c=document.createElement('div');c.className='kpi';const x=document.createElement('b');x.textContent=v;const y=document.createElement('span');y.textContent=l;c.append(x,y);k.append(c)}
+  b.append(k);
+  const br=document.createElement('div');br.className='buyrow';
+  const buy=document.createElement('button');buy.textContent=`Buy a freeze · ${FREEZE_COST} 💥`;
+  buy.disabled=r.freezes>=MAX_FREEZE||r.points<FREEZE_COST;
+  buy.onclick=async()=>{if(await confirmBox('Buy a streak freeze?',`Spend ${FREEZE_COST} POWs on a freeze? You'll have ${r.freezes+1} of ${MAX_FREEZE}. A freeze is used automatically if you miss a day.`,'Buy')){game.set('buy_'+Date.now().toString(36)+Math.random().toString(36).slice(2,5),{day:gameDay()});renderGame();renderShelfIfVisible();toast('❄️ Freeze added.')}};
+  const note=document.createElement('small');note.textContent=r.freezes>=MAX_FREEZE?'You have the most freezes you can hold.':r.points<FREEZE_COST?`${FREEZE_COST-r.points} more POWs to buy one.`:'';
+  br.append(buy,note);b.append(br);
+  const pts=document.createElement('p');pts.className='small';pts.style.marginTop='0';
+  pts.textContent='Earn 💥 POWs: +10 for hitting your goal, +5 Bronze (20 min), +10 Silver (30 min), +20 Gold (1 hr). Streak bonus +25 on day 7, +50 day 30, +100 day 100, +200 day 365.';b.append(pts);
+  h('Last 5 weeks');
+  const cal=document.createElement('div');cal.className='cal';
+  const end=new Date(r.today+'T12:00');const first=new Date(end);first.setDate(first.getDate()-34-((end.getDay()+0)%7===6?0:0));
+  first.setDate(first.getDate()-first.getDay()); // start on Sunday
+  for(let d=dayKey(first);d<=addDay(r.today,6-end.getDay());d=addDay(d,1)){
+    const c=document.createElement('i');const st=d>r.today?'pre':d<r.start?'pre':r.cal[d]||'missed';c.className=st+(d===r.today?' today':'');
+    c.textContent=+d.slice(8);c.title=`${d}: ${Math.floor(r.mins[d]||0)} min`;cal.append(c);
+  }
+  b.append(cal);
+  const lg=document.createElement('div');lg.className='legend';
+  for(const [t,c] of [['Goal','#2f6b45'],['Bronze','#a0673a'],['Silver','#8e99a8'],['Gold','#e6b422'],['Freeze used','#2b5d86'],['Missed','#4a1f1f']]){const x=document.createElement('span');x.style.setProperty('--c',c);x.textContent=t;lg.append(x)}
+  b.append(lg);
+  h('Badges');
+  const bg=document.createElement('div');bg.className='badges';
+  for(const [ic,name,got] of badgeList(r)){const x=document.createElement('div');x.className='badge'+(got?' got':'');const i=document.createElement('b');i.textContent=ic;x.append(i,name);bg.append(x)}
+  b.append(bg);
+  h('This week');
+}
+/* celebrations and encouragement (each shown once per device) */
+function cheer(icon,title,text,confetti){
+  $('cheerIcon').textContent=icon;$('cheerT').textContent=title;$('cheerText').textContent=text;
+  const cf=$('confetti');cf.textContent='';
+  if(confetti&&!matchMedia('(prefers-reduced-motion:reduce)').matches){
+    const cols=['#ff5a4e','#e6b422','#3fb8ff','#7be07b','#c58bff'];
+    for(let i=0;i<70;i++){const x=document.createElement('i');x.style.left=Math.random()*100+'%';x.style.background=cols[i%5];x.style.animationDuration=(2+Math.random()*2.5)+'s';x.style.animationDelay=Math.random()*.8+'s';cf.append(x)}
+  }
+  $('cheer').classList.remove('hide');$('cheerOk').focus();
+}
+const seen=k=>{const s=store.get('cheered',{});return !!s[k]};
+const markSeen=k=>{const s=store.get('cheered',{});s[k]=Date.now();store.set('cheered',s)};
+let wasMet=null;
+function checkGoal(quiet){
+  if(!game.data.start)return;
+  const r=replay();
+  if(wasMet===false&&r.met&&!quiet){
+    const key='goal_'+r.today;
+    if(!seen(key)){markSeen(key);streakCheer(r)||toast(`🎯 Daily goal done! ${r.streak}-day streak 🔥`,5000)}
+  }
+  wasMet=r.met;
+}
+function streakCheer(r){
+  const key=`streak_${r.streakStart}_${r.streak}`;
+  if(seen(key))return false;
+  const msg={
+    3:['🔥','3 days in a row!',"You're building a real reading habit. Keep it going tomorrow.",false],
+    5:['💪','5 days strong!',"Two more days and you've got a full week. You've got this.",false],
+    7:['🎉','One full week!',`7 days in a row! That's a habit. +25 bonus POWs, and the 7-day badge is yours.`,true],
+    30:['🏆','30-day streak!','A whole month of reading every day. +50 bonus POWs.',true],
+    100:['🏆','100 days!','One hundred days in a row. Legendary. +100 bonus POWs.',true],
+    365:['👑','A full year!','365 days of reading. +200 bonus POWs.',true]
+  }[r.streak];
+  if(!msg)return false;
+  markSeen(key);cheer(...msg);return true;
+}
+function streakNews(){ // on start: a freeze that was used, a streak that was lost, or a milestone reached elsewhere
+  if(!game.data.start)return;
+  const r=replay();wasMet=r.met;
+  const dayOf=e=>e.startsWith('lost:')?e.slice(5):e;
+  const recent=r.events.filter(e=>dayOf(e)>=addDay(r.today,-3)&&!seen('ev_'+e)).sort((a,b)=>dayOf(a)<dayOf(b)?1:-1);
+  recent.forEach(e=>markSeen('ev_'+e)); // newest news only; older ones are already out of date
+  for(const e of recent.slice(0,1)){
+    const d=new Date((e.startsWith('lost:')?e.slice(5):e)+'T12:00').toLocaleDateString(undefined,{weekday:'long'});
+    if(e.startsWith('lost:'))cheer('🌱','New streak, fresh start',`You missed ${d} with no freezes left, so the streak reset. Read today to start a new one. Your best is still ${r.best} days.`,false);
+    else cheer('❄️','A freeze saved your streak!',`You missed ${d}, so a freeze was used and your ${r.streak}-day streak lives on. Freezes left: ${r.freezes}.`,false);
+    return;
+  }
+  if(r.met)streakCheer(r);
+}
+$('streakBox').onclick=openStats;$('cheerOk').onclick=()=>$('cheer').classList.add('hide');
 
 /* ---------------- Phone layout ----------------
    Under 600 pt wide (or under 500 pt tall, a phone on its side) the bar keeps only the slider, page count and "More"; every other control
@@ -1866,7 +2055,7 @@ if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(
   show('shelfScreen');updateHeader();
   if(files.length)renderShelf();
   try{await loadProgress()}catch(e){if(e instanceof NeedAuth){needAuth();return}}
-  bm.load();stats.load();
+  bm.load();Promise.all([stats.load(),game.load()]).then(()=>{initGame();renderShelfIfVisible();streakNews()});
   loadMarks();
   await loadShelf();
   updateHeader();
