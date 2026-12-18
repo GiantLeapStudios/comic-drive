@@ -1,8 +1,8 @@
 // Lets Comic Drive open with no internet (for reading downloaded comics).
 // Only the app's own files and its fonts are cached here; comic pages live in the app's own storage,
 // and nothing from Google Drive passes through this file.
-const CACHE = 'comic-drive-v6';
-const SHELL = ['./', './index.html', './apple-touch-icon.png', './icon-512.png', './favicon.png', './unrar.mjs', './unrar.wasm'];
+const CACHE = 'comic-drive-v7';
+const SHELL = ['./', './index.html', './apple-touch-icon.png', './icon-512.png', './favicon.png', './manifest.webmanifest', './unrar.mjs', './unrar.wasm'];
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL)).then(() => self.skipWaiting()));
@@ -30,4 +30,20 @@ self.addEventListener('fetch', e => {
   e.respondWith(caches.match(req).then(r => r || fetch(req).then(res => {
     const copy = res.clone(); caches.open(CACHE).then(c => c.put(req, copy)); return res;
   })));
+});
+
+// Reading reminders sent by the comic-reminders Cloudflare Worker.
+self.addEventListener('push', e => {
+  let m = {};
+  try { m = e.data ? e.data.json() : {}; } catch (_) { m = { body: e.data && e.data.text() }; }
+  e.waitUntil(self.registration.showNotification(m.title || '📚 Reading time', {
+    body: m.body || 'Time to read today.', tag: m.tag || 'cdr-remind', icon: 'icon-512.png', badge: 'favicon.png', data: { url: './?resume=1' },
+  }));
+});
+self.addEventListener('notificationclick', e => {
+  e.notification.close();
+  e.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(list => {
+    for (const c of list) { if ('focus' in c) { c.postMessage('cdr-resume'); return c.focus(); } }
+    return self.clients.openWindow('./?resume=1');
+  }));
 });

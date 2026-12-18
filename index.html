@@ -6,6 +6,11 @@
 <title>Comic Drive Reader</title>
 <link rel="icon" href="favicon.png">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Comics">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
 <meta name="theme-color" content="#0b0c10">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bangers&family=Inter:wght@400;500;600&display=swap">
@@ -247,6 +252,7 @@ body.fs #bar{bottom:0}body.fs #thumbs{bottom:70px}
 .goals{display:flex;flex-wrap:wrap;gap:6px;margin:4px 0 14px}.goals button{min-height:44px;flex:1 1 56px}
 .gsec{font:600 13px/1.2 Inter,sans-serif;color:var(--dim);margin:16px 0 8px}
 .buyrow{display:flex;gap:10px;align-items:center;margin:-6px 0 6px;flex-wrap:wrap}.buyrow small{color:var(--dim)}
+.remrow{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:0 0 6px}.remrow button.on{background:#2f6b45;border-color:#3f8a5a}.remrow small{color:var(--dim);flex:1 1 220px}
 .cal{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px;margin-bottom:6px;max-width:330px}
 .cal i{aspect-ratio:1;border-radius:5px;background:#ffffff0d;display:grid;place-items:center;font-style:normal;font-size:11px;color:#ffffff99}
 .cal i.met{background:#2f6b45}.cal i.bronze{background:#a0673a}.cal i.silver{background:#8e99a8}.cal i.gold{background:#e6b422;color:#2a1f00}
@@ -1867,7 +1873,7 @@ const addDay=(d,n)=>{const x=new Date(d+'T12:00');x.setDate(x.getDate()+n);retur
 const medalOf=m=>MEDALS.find(x=>m>=x.min)||null;
 function initGame(){if(!game.data.start)game.set('start',{day:gameDay()});if(!game.data.goal)game.set('goal',{hist:[{from:'0000',goal:15}]})}
 function goalOn(day){const h=(game.data.goal?.hist||[{from:'0000',goal:15}]).filter(x=>x.from<=day).sort((a,b)=>a.from<b.from?-1:1);return h.length?h[h.length-1].goal:15}
-function setGoal(g){const h=(game.data.goal?.hist||[]).filter(x=>x.from!==gameDay());h.push({from:gameDay(),goal:g});game.set('goal',{hist:h});renderGame();renderShelfIfVisible();checkGoal(true)}
+function setGoal(g){const h=(game.data.goal?.hist||[]).filter(x=>x.from!==gameDay());h.push({from:gameDay(),goal:g});game.set('goal',{hist:h});pushProgress(null,true);renderGame();renderShelfIfVisible();checkGoal(true)}
 function minutesByDay(){const out={};for(const [k,v] of Object.entries(stats.data)){const d=k.split('|')[0];out[d]=(out[d]||0)+(v.s||0)/60}return out}
 function replay(){
   const today=gameDay(),start=game.data.start?.day||today,mins=minutesByDay();
@@ -1935,6 +1941,7 @@ function renderGame(){
   br.append(buy,note);b.append(br);
   const pts=document.createElement('p');pts.className='small';pts.style.marginTop='0';
   pts.textContent='Earn 💥 POWs: +10 for hitting your goal, +5 Bronze (20 min), +10 Silver (30 min), +20 Gold (1 hr). Streak bonus +25 on day 7, +50 day 30, +100 day 100, +200 day 365.';b.append(pts);
+  renderReminders(b,h);
   h('Last 5 weeks');
   const cal=document.createElement('div');cal.className='cal';
   const end=new Date(r.today+'T12:00');const first=new Date(end);first.setDate(first.getDate()-34-((end.getDay()+0)%7===6?0:0));
@@ -1965,6 +1972,87 @@ function cheer(icon,title,text,confetti){
 }
 const seen=k=>{const s=store.get('cheered',{});return !!s[k]};
 const markSeen=k=>{const s=store.get('cheered',{});s[k]=Date.now();store.set('cheered',s)};
+/* ---------------- Push reminders (Cloudflare Worker "comic-reminders") ----------------
+   The Worker sends a notification at noon, 6 PM and 10 PM (LA time) only if today's goal isn't met.
+   Every device reports today's minutes/goal/streak/freezes (numbers only) when a shared key exists in
+   game.json (made the first time Reminders are turned on, so all devices use the same key).
+   Only devices that turned Reminders on receive notifications. */
+const PUSH_URL='https://comic-reminders.daniel-f-ceballos.workers.dev';
+const pushKey=()=>game.data.push?.key||null;
+const pushSupported=()=>'serviceWorker' in navigator&&'PushManager' in window&&'Notification' in window;
+const isStandalone=()=>matchMedia('(display-mode: standalone)').matches||navigator.standalone===true;
+const isIOS=()=>/iPad|iPhone|iPod/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
+let pushLast={sig:'',at:0};
+async function pushPost(path,body){const r=await fetch(PUSH_URL+path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});if(!r.ok)throw new Error((await r.json().catch(()=>({}))).error||('HTTP '+r.status));return r.json()}
+function pushProgress(r,force){
+  const key=pushKey();if(!key||!online()||!game.data.start)return;
+  try{
+    r=r||replay();
+    const p={key,day:r.today,min:Math.floor(r.todayMin),goal:r.goal,streak:r.streak,freezes:r.freezes};
+    const sig=[p.day,p.goal,p.streak,p.freezes,r.met].join('|'),now=Date.now();
+    // send when anything important changes, otherwise at most every 2 minutes while reading
+    if(!force&&sig===pushLast.sig&&now-pushLast.at<120e3)return;
+    pushLast={sig,at:now};
+    if(force)p.force=true;
+    pushPost('/progress',p).catch(()=>{pushLast.at=0});
+  }catch{}
+}
+const swReady=()=>Promise.race([navigator.serviceWorker.ready,new Promise((_,j)=>setTimeout(()=>j(new Error('the app is still setting up offline mode. Close and reopen it, then try again.')),10000))]);
+async function pushSubscription(){if(!pushSupported())return null;const reg=await swReady();return reg.pushManager.getSubscription()}
+async function remindersOn(){
+  if(!pushSupported())throw new Error(isIOS()&&!isStandalone()?'homescreen':'unsupported');
+  const perm=await Notification.requestPermission();
+  if(perm!=='granted')throw new Error('denied');
+  if(!pushKey()){const a=new Uint8Array(18);crypto.getRandomValues(a);game.set('push',{key:btoa(String.fromCharCode(...a)).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'')});await game.save()}
+  const {key:vk}=await (await fetch(PUSH_URL+'/vapid')).json();
+  const raw=Uint8Array.from(atob(vk.replace(/-/g,'+').replace(/_/g,'/')+'==='.slice((vk.length+3)%4)),c=>c.charCodeAt(0));
+  const reg=await swReady();
+  let sub=await reg.pushManager.getSubscription();
+  if(!sub)sub=await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:raw});
+  const dev=(isIOS()?(/iPad/.test(navigator.userAgent)||navigator.maxTouchPoints>1&&!/iPhone/.test(navigator.userAgent)?'iPad':'iPhone'):'Computer')+' '+devId;
+  await pushPost('/subscribe',{key:pushKey(),sub:sub.toJSON(),dev});
+  store.set('pushOn',true);pushProgress(null,true);
+}
+async function remindersOff(){
+  const sub=await pushSubscription().catch(()=>null);
+  if(sub){try{await pushPost('/unsubscribe',{key:pushKey()||'x'.repeat(20),endpoint:sub.endpoint})}catch{}await sub.unsubscribe().catch(()=>{})}
+  store.set('pushOn',false);
+}
+function renderReminders(b,h){
+  h('🔔 Reminders');
+  const row=document.createElement('div');row.className='remrow';
+  const btn=document.createElement('button'),test=document.createElement('button'),note=document.createElement('small');
+  test.textContent='Send a test';test.className='hide';
+  const show=(on,msg)=>{btn.textContent=on?'🔔 Reminders on':'🔕 Turn on reminders';btn.classList.toggle('on',on);test.classList.toggle('hide',!on);note.textContent=msg};
+  const explain='Noon, 6 PM and 10 PM, only on days you haven\'t hit your goal yet.';
+  if(!pushSupported()){
+    btn.disabled=true;show(false,isIOS()&&!isStandalone()?'To get reminders on iPhone or iPad, open the reader from its Home Screen icon (Safari → Share → Add to Home Screen).':'This browser can\'t show reminders.');
+  }else if(Notification.permission==='denied'){
+    btn.disabled=true;show(false,'Notifications are blocked for this app. Turn them on in Settings → Notifications, then come back here.');
+  }else{
+    show(false,explain);
+    pushSubscription().then(sub=>show(!!sub&&store.get('pushOn',false),explain)).catch(()=>{});
+    btn.onclick=async()=>{
+      btn.disabled=true;
+      try{
+        if(btn.classList.contains('on')){await remindersOff();show(false,'Reminders are off on this device.')}
+        else{note.textContent='Turning on…';await remindersOn();show(true,'On for this device. '+explain);toast('🔔 Reminders on')}
+      }catch(e){
+        const m=String(e.message||e);
+        show(false,m==='denied'?'Notifications weren\'t allowed. You can allow them later in Settings → Notifications.':m==='homescreen'?'Open the reader from its Home Screen icon to turn on reminders.':'Couldn\'t turn on reminders: '+m);
+      }
+      btn.disabled=false;
+    };
+    test.onclick=async()=>{test.disabled=true;try{const r=await pushPost('/test',{key:pushKey()});toast(r.sent?`🔔 Test sent to ${r.sent} device${r.sent>1?'s':''}`:'No devices are signed up yet')}catch(e){toast('Test failed: '+(e.message||e))}setTimeout(()=>test.disabled=false,20000)};
+  }
+  row.append(btn,test,note);b.append(row);
+}
+// tapping a reminder opens the app straight into the book you're reading
+function pushResume(){
+  const want=new URLSearchParams(location.search).has('resume');
+  if(want){history.replaceState(null,'',location.pathname);setTimeout(()=>{const go=document.querySelector('#resumeBan button.big');if(go&&!$('shelfScreen').classList.contains('hide'))go.click()},1500)}
+}
+if('serviceWorker' in navigator)navigator.serviceWorker.addEventListener('message',e=>{if(e.data==='cdr-resume'){const go=document.querySelector('#resumeBan button.big');if(go&&!$('shelfScreen').classList.contains('hide'))go.click()}});
 let wasMet=null;
 function checkGoal(quiet){
   if(!game.data.start)return;
@@ -1974,6 +2062,7 @@ function checkGoal(quiet){
     if(!seen(key)){markSeen(key);streakCheer(r)||toast(`🎯 Daily goal done! ${r.streak}-day streak 🔥`,5000)}
   }
   wasMet=r.met;
+  pushProgress(r);
 }
 function streakCheer(r){
   const key=`streak_${r.streakStart}_${r.streak}`;
@@ -2055,7 +2144,7 @@ if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(
   show('shelfScreen');updateHeader();
   if(files.length)renderShelf();
   try{await loadProgress()}catch(e){if(e instanceof NeedAuth){needAuth();return}}
-  bm.load();Promise.all([stats.load(),game.load()]).then(()=>{initGame();renderShelfIfVisible();streakNews()});
+  bm.load();Promise.all([stats.load(),game.load()]).then(()=>{initGame();renderShelfIfVisible();streakNews();pushProgress(null,true);pushResume()});
   loadMarks();
   await loadShelf();
   updateHeader();
