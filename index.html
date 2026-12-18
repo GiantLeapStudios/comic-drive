@@ -39,6 +39,7 @@ header{display:flex;align-items:center;gap:10px;padding:8px 14px;padding-top:max
   <button id="refreshBtn" class="hide" title="Look for new comics in Drive">Refresh</button>
   <button id="outBtn" class="hide">Sign out</button>
 </header>
+<div id="offBar" class="hide">You're offline. Comics marked ✓ can still be read.</div>
 
 <style>
 main{flex:1;position:relative;display:flex;flex-direction:column;min-height:0}
@@ -100,7 +101,7 @@ main{flex:1;position:relative;display:flex;flex-direction:column;min-height:0}
 
 <style>
 #reader{flex:1;display:flex;flex-direction:column;min-height:0}
-#stage{flex:1;overflow:auto;display:flex;position:relative;touch-action:pan-x pan-y pinch-zoom}
+#stage{flex:1;overflow:auto;display:flex;position:relative;touch-action:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
 #pages{margin:auto;display:flex;padding:8px}
 #pages.rtl{flex-direction:row-reverse}
 #pages img{display:block;user-select:none;-webkit-user-drag:none;box-shadow:0 6px 30px #000a;background:#222}
@@ -154,6 +155,7 @@ body.fs #bar{bottom:0}body.fs #thumbs{bottom:57px}
         <button id="rtl" title="Right-to-left / manga (M)">Manga</button>
         <button id="thumbBtn" title="Page list (T)">Pages</button>
         <button id="fsBtn" title="Full screen (F)">Full screen</button>
+        <button id="dlBtn" title="Save pages for offline reading">Download</button>
       </div>
     </div>
   </section>
@@ -163,6 +165,12 @@ body.fs #bar{bottom:0}body.fs #thumbs{bottom:57px}
 .modal .box{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:22px 26px;width:min(440px,100%)}
 .modal h2{font:normal 30px/1 Bangers,Impact,sans-serif;letter-spacing:1px;margin:0 0 10px;color:var(--acc)}
 .modal p{color:var(--dim);margin:0 0 18px}
+.modal .col{display:grid;gap:8px}
+.modal .row{display:flex;gap:8px;justify-content:flex-end}
+.modal .small{font-size:12px;margin:14px 0 0}
+.dlb{font-size:12px;color:var(--acc2);margin-top:4px;font-weight:600}
+.card.off{opacity:.4}
+#offBar{background:#2a2410;color:#ffd23f;text-align:center;padding:6px 12px;font-size:13px}
 #toast{position:absolute;left:50%;bottom:90px;transform:translateX(-50%);background:#000d;border:1px solid var(--line);padding:10px 16px;border-radius:10px;z-index:6;max-width:90%;text-align:center}
 </style>
   <div id="reauth" class="modal hide" role="dialog" aria-labelledby="reauthT">
@@ -170,6 +178,27 @@ body.fs #bar{bottom:0}body.fs #thumbs{bottom:57px}
       <h2 id="reauthT">Reconnect to Google</h2>
       <p>For safety, Google sign-ins last about an hour. Tap below to reconnect; you'll come right back to this page.</p>
       <button class="big" id="reauthBtn">Reconnect</button>
+    </div>
+  </div>
+  <div id="dlDlg" class="modal hide" role="dialog" aria-labelledby="dlT">
+    <div class="box">
+      <h2 id="dlT">Read offline</h2>
+      <p id="dlText"></p>
+      <div class="col">
+        <button id="dlNext" class="big"></button>
+        <button id="dlWhole"></button>
+        <button id="dlStop">Stop download</button>
+        <button id="dlRemove">Remove download from this device</button>
+        <button id="dlClose">Close</button>
+      </div>
+      <p class="small">If you don't open this app for about a week, Safari may clear downloads to save space. Your comics in Google Drive are never affected.</p>
+    </div>
+  </div>
+  <div id="cfm" class="modal hide" role="dialog" aria-labelledby="cfmT">
+    <div class="box">
+      <h2 id="cfmT"></h2>
+      <p id="cfmText"></p>
+      <div class="row"><button id="cfmNo">Cancel</button><button id="cfmYes" class="big">Remove</button></div>
     </div>
   </div>
   <div id="toast" class="hide" role="status"></div>
@@ -204,10 +233,15 @@ const auth={token:null,exp:0};
 class NeedAuth extends Error{}
 function loadToken(){const t=store.get('tok',null);if(t&&t.exp>Date.now()+30000){auth.token=t.token;auth.exp=t.exp}}
 function tokenOk(){return auth.token&&auth.exp>Date.now()+15000}
+let silentFailed=false;
 function readRedirect(){
   if(!location.hash)return;
   const p=new URLSearchParams(location.hash.slice(1));
-  if(p.get('error')){$('authErr').textContent='Google sign-in was cancelled or refused ('+p.get('error')+').'}
+  const wasSilent=sessionStorage.getItem('cdr-silent')==='1';sessionStorage.removeItem('cdr-silent');
+  if(p.get('error')){
+    if(wasSilent)silentFailed=true; // Google needs the person: fall back to the button, no error text
+    else $('authErr').textContent='Google sign-in was cancelled or refused ('+p.get('error')+').';
+  }
   else if(p.get('access_token')){
     const want=sessionStorage.getItem('cdr-state');
     if(want&&p.get('state')!==want){$('authErr').textContent='Sign-in check failed. Please try again.'}
@@ -215,14 +249,22 @@ function readRedirect(){
   }
   history.replaceState(null,'',location.pathname+location.search);
 }
-function signIn(){
+function signIn(silent){
   if(CLIENT_ID.startsWith('PASTE')){$('authErr').textContent='Setup isn\'t finished yet: this copy has no Google client ID.';return}
   if(src)store.set('resume',{id:src.id,page:idx});
+  saveProgress();
   const state=Math.random().toString(36).slice(2)+Date.now().toString(36);
   sessionStorage.setItem('cdr-state',state);
   const q=new URLSearchParams({client_id:CLIENT_ID,redirect_uri:REDIRECT,response_type:'token',scope:SCOPES,include_granted_scopes:'true',state});
   const email=store.get('email','');if(email)q.set('login_hint',email);
+  if(silent===true){q.set('prompt','none');sessionStorage.setItem('cdr-silent','1');sessionStorage.setItem('cdr-silent-at',String(Date.now()))}
   location.href='https://accounts.google.com/o/oauth2/v2/auth?'+q;
+}
+/* Quick automatic hop to Google and back when the hour is up. No tapping, lands on the same page.
+   Falls back to the Reconnect button if Google needs the person, or if a hop just happened. */
+function canSilent(){
+  const last=+sessionStorage.getItem('cdr-silent-at')||0;
+  return navigator.onLine&&store.get('email','')&&!silentFailed&&Date.now()-last>60000;
 }
 function signOut(){
   if(auth.token)fetch('https://oauth2.googleapis.com/revoke?token='+encodeURIComponent(auth.token),{method:'POST',mode:'no-cors'}).catch(()=>{});
@@ -242,7 +284,10 @@ async function api(url,opt={}){
   if(!r.ok)throw new Error('Google Drive answered '+r.status);
   return r;
 }
-function needAuth(){$('reauth').classList.remove('hide')}
+function needAuth(){
+  if(canSilent()){$('loading').textContent='Reconnecting to Google…';$('loading').classList.remove('hide');signIn(true);return}
+  $('reauth').classList.remove('hide');
+}
 
 /* ---------------- Reading files over the network, piece by piece ---------------- */
 async function readRange(id,start,end){ // end exclusive
@@ -309,21 +354,30 @@ async function extractRemote(id,size,e){
 }
 
 /* ---------------- Small on-device cache (covers, page lists) ---------------- */
-const idb=(()=>{let p=null;const open=()=>p||(p=new Promise((res,rej)=>{const r=indexedDB.open('comic-drive',1);r.onupgradeneeded=()=>{r.result.createObjectStore('covers');r.result.createObjectStore('dirs')};r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error)}));
-  const tx=(st,mode,fn)=>open().then(db=>new Promise((res,rej)=>{const t=db.transaction(st,mode),q=fn(t.objectStore(st));t.oncomplete=()=>res(q?.result);t.onerror=()=>rej(t.error)}));
-  return{get:(st,k)=>tx(st,'readonly',s=>s.get(k)).catch(()=>undefined),put:(st,k,v)=>tx(st,'readwrite',s=>s.put(v,k)).catch(()=>{})}})();
+const idb=(()=>{let p=null;const open=()=>p||(p=new Promise((res,rej)=>{const r=indexedDB.open('comic-drive',2);r.onupgradeneeded=()=>{const d=r.result;for(const s of ['covers','dirs','pages','dl'])if(!d.objectStoreNames.contains(s))d.createObjectStore(s)};r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error)}));
+  const tx=(st,mode,fn)=>open().then(db=>new Promise((res,rej)=>{const t=db.transaction(st,mode),q=fn(t.objectStore(st));t.oncomplete=()=>res(q?.result);t.onerror=()=>rej(t.error);t.onabort=()=>rej(t.error)}));
+  return{
+    get:(st,k)=>tx(st,'readonly',s=>s.get(k)).catch(()=>undefined),
+    put:(st,k,v)=>tx(st,'readwrite',s=>s.put(v,k)),
+    del:(st,k)=>tx(st,'readwrite',s=>s.delete(k)).catch(()=>{}),
+    delRange:(st,lo,hi)=>tx(st,'readwrite',s=>s.delete(IDBKeyRange.bound(lo,hi))).catch(()=>{}),
+    keys:(st,lo,hi)=>tx(st,'readonly',s=>s.getAllKeys(lo!=null?IDBKeyRange.bound(lo,hi):undefined)).catch(()=>[]),
+    all:st=>open().then(db=>new Promise(res=>{const out={},c=db.transaction(st).objectStore(st).openCursor();c.onsuccess=()=>{const x=c.result;if(x){out[x.key]=x.value;x.continue()}else res(out)};c.onerror=()=>res(out)})).catch(()=>({}))
+  }})();
+const pageKey=(id,i)=>id+':'+String(i).padStart(5,'0');
 const dirMem=new Map();
 async function getDir(f){
   const k=f.id+'@'+f.modifiedTime;
   if(dirMem.has(k))return dirMem.get(k);
   let d=await idb.get('dirs',k);
-  if(!d){d=await readZipDir(f.id,+f.size);idb.put('dirs',k,d)}
+  if(!d){d=await readZipDir(f.id,+f.size);idb.put('dirs',k,d).catch(()=>{})}
   dirMem.set(k,d);return d;
 }
 
 /* ---------------- Shelf ---------------- */
 let files=[],folders={},prog={},progLoaded=false;
 async function loadShelf(){
+  if(!online()){renderShelf();return}
   $('shelfMsg').textContent='Looking through your Drive…';$('shelfMsg').classList.remove('hide');
   try{
     if(!store.get('email','')){api(`${API}/about?fields=user(emailAddress)`).then(r=>r.json()).then(j=>store.set('email',j.user.emailAddress)).catch(()=>{})}
@@ -364,7 +418,7 @@ async function loadCover(f){
     const w=300,h=Math.round(bmp.height*w/bmp.width);
     const c=document.createElement('canvas');c.width=w;c.height=h;c.getContext('2d').drawImage(bmp,0,0,w,h);bmp.close?.();
     b=await new Promise(r=>c.toBlob(r,'image/jpeg',.8));
-    if(b)idb.put('covers',k,b);
+    if(b)idb.put('covers',k,b).catch(()=>{});
   }
   return b?URL.createObjectURL(b):null;
 }
@@ -403,9 +457,12 @@ function card(f){
   const pr=prog[f.id],gb=+f.size/1e9;
   const sz=gb>=1?gb.toFixed(1)+' GB':Math.round(+f.size/1e6)+' MB';
   p.textContent=pr&&pr.total?(pr.page>=pr.total-1?`Finished · ${sz}`:`Page ${pr.page+1} of ${pr.total} · ${sz}`):sz;
+  const st=dlLabel(f.id);
+  if(st){const b=document.createElement('div');b.className='dlb';b.dataset.dl=f.id;b.textContent=st;c.append(b)}
+  if(!online()&&!dls[f.id])c.classList.add('off');
   const pb=document.createElement('div');pb.className='pb';const i=document.createElement('i');
   i.style.width=pr&&pr.total>1?Math.round(pr.page/(pr.total-1)*100)+'%':'0';pb.append(i);
-  c.append(cv,t,p,pb);return c;
+  c.prepend(cv,t,p,pb);return c;
 }
 
 /* ---------------- Reading position, kept in a private app folder in Drive ---------------- */
@@ -421,6 +478,17 @@ async function loadProgress(){
     }
     progLoaded=true;
   }catch(e){if(e instanceof NeedAuth)throw e}
+}
+/* Feature 1: pick up the newest page from any device (on open, and when the app comes back to the front). */
+async function refreshProgress(){
+  if(!tokenOk()||!online())return;
+  try{
+    if(!progFile){
+      const j=await (await api(`${API}/files?spaces=appDataFolder&q=${encodeURIComponent("name='progress.json'")}&fields=files(id)`)).json();
+      if(!j.files.length)return;progFile=j.files[0].id;
+    }
+    merge(await (await api(`${API}/files/${progFile}?alt=media`)).json());
+  }catch{}
 }
 function merge(remote){for(const [k,v] of Object.entries(remote||{}))if(!prog[k]||(v.t||0)>(prog[k].t||0))prog[k]=v;store.set('prog',prog)}
 function setProgress(id,page,total){
@@ -457,7 +525,12 @@ function pageUrl(i){
   if(urls.has(i))return Promise.resolve(urls.get(i));
   if(pending.has(i))return pending.get(i);
   const s=src;
-  const pr=extractRemote(s.id,s.size,s.entries[i]).then(b=>{const u=URL.createObjectURL(b);if(src===s){urls.set(i,u)}pending.delete(i);return u},e=>{pending.delete(i);throw e});
+  const fetchPage=async()=>{
+    if(s.dl){const b=await idb.get('pages',pageKey(s.id,i));if(b)return b}
+    if(!online())throw new Error("this page isn't downloaded and you're offline");
+    return extractRemote(s.id,s.size,s.entries[i]);
+  };
+  const pr=fetchPage().then(b=>{const u=URL.createObjectURL(b);if(src===s){urls.set(i,u)}pending.delete(i);return u},e=>{pending.delete(i);throw e});
   pending.set(i,pr);return pr;
 }
 async function pageImg(i){
@@ -469,17 +542,20 @@ async function pageImg(i){
 }
 const isWide=i=>{const d=dims.get(i);return d&&d.w>d.h*1.1};
 async function openComic(f,page){
-  if(!tokenOk()){store.set('resume',{id:f.id,page:page??prog[f.id]?.page??0});needAuth();return}
-  resetCaches();src=null;
+  const offlineOk=!!dls[f.id];
+  if(!tokenOk()&&!offlineOk){store.set('resume',{id:f.id,page:page??prog[f.id]?.page??0});needAuth();return}
+  resetCaches();src=null;cur=f;
   show('reader');$('pages').replaceChildren();
   $('title').textContent=niceTitle(f.name);document.title=niceTitle(f.name)+' · Comic Drive';
-  $('loading').textContent='Opening… (reading the table of contents)';$('loading').classList.remove('hide');
+  $('loading').textContent='Opening…';$('loading').classList.remove('hide');
   updateHeader();
   try{
+    if(page==null)await Promise.race([refreshProgress(),new Promise(r=>setTimeout(r,2500))]);
     const entries=await getDir(f);
     if(!entries.length)throw new Error('No pages were found in this file.');
-    src={id:f.id,size:+f.size,name:f.name,entries};
+    src={id:f.id,size:+f.size,name:f.name,entries,dl:offlineOk||dlJob?.id===f.id};
     idx=Math.min(Math.max(page??prog[f.id]?.page??0,0),entries.length-1);zoom=1;
+    updateDlBtn();
     $('slider').max=entries.length;
     buildThumbs();applySettings();render();
   }catch(e){
@@ -489,7 +565,7 @@ async function openComic(f,page){
 }
 function closeReader(){
   if(src)saveProgress();
-  src=null;shown=[];rTok++;resetCaches();
+  src=null;cur=null;shown=[];rTok++;resetCaches();
   $('pages').replaceChildren();$('thumbs').textContent='';
   $('title').textContent='';document.title='Comic Drive Reader';
   if(document.fullscreenElement)document.exitFullscreen().catch(()=>{});
@@ -543,10 +619,10 @@ function layout(){
 }
 function go(d){
   if(!src)return;
-  if(d>0){const n=shown.length?shown[shown.length-1]+1:idx+1;if(n<total()){idx=n;render()}}
-  else{let n=idx-1;if(n<0)return;if(S.spread&&n>1&&!isWide(n)&&!isWide(n-1))n--;idx=n;render()}
+  if(d>0){const n=shown.length?shown[shown.length-1]+1:idx+1;if(n<total()){idx=n;zoom=1;render()}}
+  else{let n=idx-1;if(n<0)return;if(S.spread&&n>1&&!isWide(n)&&!isWide(n-1))n--;idx=n;zoom=1;render()}
 }
-function goTo(i){idx=Math.max(0,Math.min(total()-1,i));render()}
+function goTo(i){idx=Math.max(0,Math.min(total()-1,i));zoom=1;render()}
 function buildThumbs(){
   const t=$('thumbs');t.textContent='';
   for(let i=0;i<total();i++){const b=document.createElement('button');b.textContent=i+1;b.onclick=()=>goTo(i);t.append(b)}
@@ -579,10 +655,120 @@ function updateHeader(){
   $('outBtn').classList.toggle('hide',!$('reader').classList.contains('hide')||!signed);
 }
 
+/* ---------------- Feature 3: offline downloads ---------------- */
+let dls={},dlJob=null,cur=null;
+const online=()=>navigator.onLine;
+function dlLabel(id){
+  if(dlJob?.id===id)return `↓ Downloading ${dlJob.done}/${dlJob.todo}`;
+  const d=dls[id];if(!d)return '';
+  return d.have>=d.total?'✓ Downloaded':`✓ ${d.have} pages offline`;
+}
+function updateDlUi(){
+  document.querySelectorAll('.dlb').forEach(b=>b.textContent=dlLabel(b.dataset.dl));
+  updateDlBtn();
+}
+function updateDlBtn(){
+  const b=$('dlBtn');if(!src){b.textContent='Download';return}
+  if(dlJob?.id===src.id)b.textContent=`↓ ${Math.floor(dlJob.done/Math.max(1,dlJob.todo)*100)}%`;
+  else if(dls[src.id])b.textContent=dls[src.id].have>=dls[src.id].total?'✓ Offline':'✓ Partly offline';
+  else b.textContent='Download';
+}
+async function countHave(id){return (await idb.keys('pages',pageKey(id,0),pageKey(id,99999))).length}
+const gbs=b=>b>=1e9?(b/1e9).toFixed(1)+' GB':Math.max(1,Math.round(b/1e6))+' MB';
+async function openDlDialog(){
+  if(!src||!cur)return;
+  const f=cur,n=total(),d=dls[f.id],job=dlJob?.id===f.id;
+  const per=+f.size/n;
+  let free='';
+  try{const e=await navigator.storage.estimate();if(e.quota)free=` The iPad has about ${gbs(e.quota-e.usage)} available for downloads.`}catch{}
+  $('dlText').textContent=(job?`Downloading: ${dlJob.done} of ${dlJob.todo} pages done.`:d?`${d.have} of ${n} pages are saved on this device.`:`Save pages on this device to read without internet.`)+free;
+  $('dlNext').textContent=`Next 100 pages (about ${gbs(per*Math.min(100,n-idx))})`;
+  $('dlWhole').textContent=`Whole book (${gbs(+f.size)})`;
+  $('dlNext').classList.toggle('hide',job);$('dlWhole').classList.toggle('hide',job||(d&&d.have>=n));
+  $('dlStop').classList.toggle('hide',!job);$('dlRemove').classList.toggle('hide',job||!d);
+  $('dlDlg').classList.remove('hide');
+}
+async function startDownload(f,from,to,resumed){
+  if(dlJob){toast('Another comic is already downloading. Stop it first.');return}
+  if(!online()){toast("You're offline. Connect to download.");return}
+  if(!tokenOk()){store.set('dljob',{id:f.id,from,to});needAuth();return}
+  try{await navigator.storage.persist?.()}catch{}
+  let entries;
+  try{entries=await getDir(f)}catch(e){if(e instanceof NeedAuth){store.set('dljob',{id:f.id,from,to});needAuth()}else toast('Could not start the download: '+e.message);return}
+  to=Math.min(to,entries.length);
+  const have=new Set(await idb.keys('pages',pageKey(f.id,0),pageKey(f.id,99999)));
+  const todo=[];for(let i=from;i<to;i++)if(!have.has(pageKey(f.id,i)))todo.push(i);
+  if(!dls[f.id]){dls[f.id]={name:f.name,total:entries.length,have:have.size,t:Date.now()};await idb.put('dl',f.id,dls[f.id]).catch(()=>{})}
+  if(src?.id===f.id)src.dl=true;
+  if(!todo.length){toast('Those pages are already downloaded.');updateDlUi();return}
+  dlJob={id:f.id,todo:todo.length,done:0,stop:false};store.set('dljob',{id:f.id,from,to});
+  updateDlUi();if(!resumed)toast(`Downloading ${todo.length} pages of “${niceTitle(f.name)}”…`);
+  let next=0,err=null;
+  const worker=async()=>{
+    while(next<todo.length&&!dlJob.stop&&!err){
+      const i=todo[next++];
+      try{
+        const b=await extractRemote(f.id,+f.size,entries[i]);
+        await idb.put('pages',pageKey(f.id,i),b);
+        dlJob.done++;dls[f.id].have++;
+        if(dlJob.done%5===0){idb.put('dl',f.id,dls[f.id]).catch(()=>{});updateDlUi()}
+      }catch(e){err=e}
+    }
+  };
+  await Promise.all([worker(),worker()]);
+  dls[f.id].have=await countHave(f.id);await idb.put('dl',f.id,dls[f.id]).catch(()=>{});
+  const stopped=dlJob.stop;dlJob=null;
+  if(err instanceof NeedAuth){needAuth();updateDlUi();return}   // dljob stays saved; it resumes after reconnecting
+  store.del('dljob');
+  if(err){const full=err?.name==='QuotaExceededError'||/quota/i.test(err?.message||'');toast(full?'This device is out of space for downloads. Remove a download to make room.':'Download stopped: '+(err.message||err),7000)}
+  else if(stopped)toast('Download stopped. The pages saved so far stay offline.');
+  else toast(`“${niceTitle(f.name)}” pages are saved for offline reading.`);
+  updateDlUi();renderShelfIfVisible();
+}
+async function removeDownload(f){
+  if(dlJob?.id===f.id)return;
+  $('dlDlg').classList.add('hide');
+  const ok=await confirmBox('Remove download?',`This deletes the ${dls[f.id]?.have||0} pages of “${niceTitle(f.name)}” saved on this device. The comic in your Google Drive is not touched, and you can still stream it online.`);
+  if(!ok)return;
+  await idb.delRange('pages',pageKey(f.id,0),pageKey(f.id,99999));
+  await idb.del('dl',f.id);delete dls[f.id];
+  if(src?.id===f.id)src.dl=false;
+  toast('Download removed from this device.');updateDlUi();renderShelfIfVisible();
+}
+function confirmBox(title,text){
+  return new Promise(res=>{
+    $('cfmT').textContent=title;$('cfmText').textContent=text;$('cfm').classList.remove('hide');$('cfmNo').focus();
+    const done=v=>{$('cfm').classList.add('hide');$('cfmYes').onclick=$('cfmNo').onclick=null;res(v)};
+    $('cfmYes').onclick=()=>done(true);$('cfmNo').onclick=()=>done(false);
+  });
+}
+function renderShelfIfVisible(){if(!$('shelfScreen').classList.contains('hide'))renderShelf()}
+
+/* ---------------- Feature 4: double-tap and pinch zoom ---------------- */
+function zoomAt(z,x,y){
+  const st=$('stage'),pg=$('pages');
+  const a=pg.getBoundingClientRect(),fx=(x-a.left)/a.width,fy=(y-a.top)/a.height;
+  zoom=Math.min(5,Math.max(1,z));layout();
+  const b=pg.getBoundingClientRect();
+  st.scrollLeft+=b.left+fx*b.width-x;st.scrollTop+=b.top+fy*b.height-y;
+}
+
 /* ---------------- Events ---------------- */
-$('signInBtn').onclick=signIn;$('reauthBtn').onclick=signIn;$('outBtn').onclick=signOut;
+$('signInBtn').onclick=()=>signIn();$('reauthBtn').onclick=()=>signIn();$('outBtn').onclick=signOut;
 $('shelfBtn').onclick=toShelf;$('refreshBtn').onclick=()=>{if(!tokenOk())return needAuth();loadShelf()};
 $('search').oninput=renderShelf;$('folderSel').onchange=renderShelf;
+$('dlBtn').onclick=openDlDialog;$('dlClose').onclick=()=>$('dlDlg').classList.add('hide');
+$('dlNext').onclick=()=>{$('dlDlg').classList.add('hide');startDownload(cur,idx,idx+100)};
+$('dlWhole').onclick=()=>{$('dlDlg').classList.add('hide');startDownload(cur,0,total())};
+$('dlStop').onclick=()=>{if(dlJob)dlJob.stop=true;$('dlDlg').classList.add('hide')};
+$('dlRemove').onclick=()=>removeDownload(cur);
+const netChange=()=>{$('offBar').classList.toggle('hide',online());renderShelfIfVisible()};
+addEventListener('online',netChange);addEventListener('offline',netChange);
+document.addEventListener('visibilitychange',async()=>{
+  if(document.hidden)return;
+  if($('shelfScreen').classList.contains('hide'))return;
+  await refreshProgress();renderShelfIfVisible();
+});
 $('prev').onclick=()=>go(-1);$('next').onclick=()=>go(1);
 $('slider').oninput=e=>{$('count').textContent=`${e.target.value} / ${total()}`};
 $('slider').onchange=e=>goTo(+e.target.value-1);
@@ -590,16 +776,55 @@ $('fit').onchange=e=>setFit(e.target.value);
 $('zin').onclick=()=>setZoom(zoom*1.2);$('zout').onclick=()=>setZoom(zoom/1.2);
 $('spread').onclick=()=>toggle('spread');$('rtl').onclick=()=>toggle('rtl');
 $('thumbBtn').onclick=()=>toggle('thumbs');$('fsBtn').onclick=fullscreen;
-const stage=$('stage');let down=null;
-stage.addEventListener('pointerdown',e=>{down={x:e.clientX,y:e.clientY,t:e.pointerType,sl:stage.scrollLeft,st:stage.scrollTop}});
-stage.addEventListener('pointerup',e=>{
-  if(!down)return;
-  const dx=e.clientX-down.x,dy=e.clientY-down.y,moved=stage.scrollLeft!==down.sl||stage.scrollTop!==down.st,t=down.t;down=null;
-  if(moved)return;
-  if(t!=='mouse'&&Math.abs(dx)>50&&Math.abs(dx)>Math.abs(dy)*1.5&&stage.scrollWidth<=stage.clientWidth+2){go(((dx<0)!==S.rtl)?1:-1);return}
-  if(Math.abs(dx)<8&&Math.abs(dy)<8){const r=stage.getBoundingClientRect(),x=(e.clientX-r.left)/r.width;if(x<.35)go(S.rtl?1:-1);else if(x>.65)go(S.rtl?-1:1)}
+/* Gestures: side tap = turn page; double-tap middle = zoom in/out at that spot;
+   pinch = zoom the page; drag = move around; horizontal swipe (when not zoomed wider than the screen) = turn page. */
+const stage=$('stage');
+const ptrs=new Map();let gest=null,lastTap={t:0,x:0,y:0},pinch=null,raf=0;
+stage.addEventListener('pointerdown',e=>{
+  ptrs.set(e.pointerId,{x:e.clientX,y:e.clientY});
+  if(e.pointerType!=='mouse')try{stage.setPointerCapture(e.pointerId)}catch{}
+  if(ptrs.size===1)gest={x:e.clientX,y:e.clientY,lx:e.clientX,ly:e.clientY,type:e.pointerType,pinched:false,sl:stage.scrollLeft,st:stage.scrollTop};
+  if(ptrs.size===2){
+    const [a,b]=[...ptrs.values()];
+    pinch={d:Math.hypot(a.x-b.x,a.y-b.y)||1,z:zoom};if(gest)gest.pinched=true;
+  }
 });
-stage.addEventListener('wheel',e=>{if(e.ctrlKey){e.preventDefault();setZoom(zoom*(e.deltaY<0?1.1:1/1.1))}},{passive:false});
+stage.addEventListener('pointermove',e=>{
+  if(!ptrs.has(e.pointerId))return;
+  ptrs.set(e.pointerId,{x:e.clientX,y:e.clientY});
+  if(pinch&&ptrs.size>=2){
+    const [a,b]=[...ptrs.values()],mx=(a.x+b.x)/2,my=(a.y+b.y)/2,z=pinch.z*Math.hypot(a.x-b.x,a.y-b.y)/pinch.d;
+    if(!raf)raf=requestAnimationFrame(()=>{raf=0;zoomAt(z,mx,my)});
+    return;
+  }
+  if(gest&&gest.type!=='mouse'&&ptrs.size===1){ // drag to move around
+    stage.scrollLeft-=e.clientX-gest.lx;stage.scrollTop-=e.clientY-gest.ly;gest.lx=e.clientX;gest.ly=e.clientY;
+  }
+});
+const endPtr=e=>{
+  if(!ptrs.has(e.pointerId))return;
+  ptrs.delete(e.pointerId);
+  if(ptrs.size<2)pinch=null;
+  if(ptrs.size>0||!gest)return;
+  const g=gest;gest=null;
+  if(e.type==='pointercancel'||g.pinched)return;
+  const dx=e.clientX-g.x,dy=e.clientY-g.y;
+  const canPanX=stage.scrollWidth>stage.clientWidth+2;
+  if(g.type!=='mouse'&&!canPanX&&Math.abs(dx)>50&&Math.abs(dx)>Math.abs(dy)*1.5){go(((dx<0)!==S.rtl)?1:-1);return}
+  if(Math.abs(dx)>=10||Math.abs(dy)>=10)return;
+  const r=stage.getBoundingClientRect(),fx=(e.clientX-r.left)/r.width,now=performance.now();
+  if(fx>.3&&fx<.7){ // middle: double-tap zoom
+    if(now-lastTap.t<350&&Math.hypot(e.clientX-lastTap.x,e.clientY-lastTap.y)<40){
+      lastTap.t=0;
+      if(zoom>1.05)setZoom(1);else zoomAt(2.5,e.clientX,e.clientY);
+    }else lastTap={t:now,x:e.clientX,y:e.clientY};
+    return;
+  }
+  if(fx<=.3)go(S.rtl?1:-1);else go(S.rtl?-1:1);
+};
+stage.addEventListener('pointerup',endPtr);stage.addEventListener('pointercancel',endPtr);
+stage.addEventListener('dblclick',e=>e.preventDefault());
+stage.addEventListener('wheel',e=>{if(e.ctrlKey){e.preventDefault();zoomAt(zoom*(e.deltaY<0?1.1:1/1.1),e.clientX,e.clientY)}},{passive:false});
 new ResizeObserver(()=>layout()).observe(stage);
 addEventListener('keydown',e=>{
   if(e.metaKey||e.ctrlKey||e.altKey||/INPUT|SELECT/.test(e.target.tagName)||!src)return;
@@ -620,21 +845,32 @@ document.addEventListener('visibilitychange',()=>{if(document.hidden)saveProgres
 addEventListener('pagehide',saveProgress);
 
 /* ---------------- Start ---------------- */
+if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
 (async()=>{
   readRedirect();loadToken();applySettings();
   if(!('DecompressionStream' in self))$('authErr').textContent='This browser is too old for this app. Please update it.';
+  $('offBar').classList.toggle('hide',online());
+  files=store.get('lastFiles',[]);folders=store.get('folders',{});prog=store.get('prog',{});
+  dls=await idb.all('dl');
+  const resume=()=>{const r=store.get('resume',null);if(r){store.del('resume');const f=files.find(x=>x.id===r.id);if(f){openComic(f,r.page);return true}}return false};
+  const resumeDl=()=>{const j=store.get('dljob',null);if(j){const f=files.find(x=>x.id===j.id);if(f)startDownload(f,j.from,j.to,true);else store.del('dljob')}};
   if(!tokenOk()){
-    files=store.get('lastFiles',[]);folders=store.get('folders',{});
+    // Hour is up but you were signed in before: quick automatic hop to Google and back.
+    if(canSilent()){signIn(true);return}
+    // Offline (or Google needs you): show the shelf so downloaded comics can still be read.
+    if(files.length&&(!online()||Object.keys(dls).length)){
+      show('shelfScreen');renderShelf();updateHeader();
+      if(online())needAuth();
+      return;
+    }
     show('welcome');updateHeader();return;
   }
   show('shelfScreen');updateHeader();
-  files=store.get('lastFiles',[]);folders=store.get('folders',{});prog=store.get('prog',{});
   if(files.length)renderShelf();
-  try{await loadProgress()}catch(e){if(e instanceof NeedAuth){show('welcome');return}}
+  try{await loadProgress()}catch(e){if(e instanceof NeedAuth){needAuth();return}}
   await loadShelf();
   updateHeader();
-  const r=store.get('resume',null);
-  if(r){store.del('resume');const f=files.find(x=>x.id===r.id);if(f)openComic(f,r.page)}
+  resume();resumeDl();
 })();
 }
 </script>
