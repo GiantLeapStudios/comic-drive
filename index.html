@@ -1343,18 +1343,18 @@ let gp={page:-1,list:null,k:0,whole:false,wantLast:false};
 function findPanels(img){
   try{
     const nw=img.naturalWidth,nh=img.naturalHeight;if(!nw||!nh)return null;
-    const W=Math.min(360,nw),H=Math.round(nh*W/nw);
+    const W=Math.min(600,nw),H=Math.round(nh*W/nw);
     const c=document.createElement('canvas');c.width=W;c.height=H;const x=c.getContext('2d',{willReadFrequently:true});x.drawImage(img,0,0,W,H);
     const d=x.getImageData(0,0,W,H).data,g=new Uint8Array(W*H);
     for(let i=0,j=0;i<d.length;i+=4,j++)g[j]=(d[i]*3+d[i+1]*6+d[i+2])/10;
-    const edge=[];for(let i=0;i<W;i++){edge.push(g[i],g[(H-1)*W+i])}for(let j=0;j<H;j++){edge.push(g[j*W],g[j*W+W-1])}
-    edge.sort((a,b)=>a-b);const bg=edge[edge.length>>1];
-    if(bg>70&&bg<185)return null; // no clear gutter colour: show the page whole
-    const bgm=new Uint8Array(W*H);for(let i=0;i<g.length;i++)bgm[i]=Math.abs(g[i]-bg)<38?1:0;
-    const minGap=Math.max(2,Math.round(W*0.008)),minSeg=0.04,out=[];
+    let wh=0,bk=0,tot=0;const ed=v=>{tot++;if(v>=225)wh++;else if(v<=35)bk++};
+    for(let i=0;i<W;i++){ed(g[i]);ed(g[(H-1)*W+i])}for(let j=0;j<H;j++){ed(g[j*W]);ed(g[j*W+W-1])}
+    if(Math.max(wh,bk)<tot*0.2)return null; // no clear white or black gutters: show the page whole
+    const white=wh>=bk,bgm=new Uint8Array(W*H);for(let i=0;i<g.length;i++)bgm[i]=white?(g[i]>=215?1:0):(g[i]<=45?1:0);
+    const minGap=Math.max(2,Math.round(W*0.004)),minSeg=0.04,out=[];
     const segs=(a,b,frac,len)=>{ // content runs split by gutter runs
       const r=[];let s=-1,gap=0;
-      for(let i=a;i<b;i++){const isG=frac(i)>=0.985;
+      for(let i=a;i<b;i++){const isG=frac(i)>=0.97;
         if(!isG){if(s<0)s=i;gap=0}else if(s>=0){gap++;if(gap>=minGap){r.push([s,i-gap+1]);s=-1;gap=0}}}
       if(s>=0)r.push([s,b-gap]);
       return r.filter(([p,q])=>q-p>=len*minSeg);
