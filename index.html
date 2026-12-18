@@ -680,12 +680,12 @@ async function openDlDialog(){
   const f=cur,n=total(),d=dls[f.id],job=dlJob?.id===f.id;
   const per=+f.size/n;
   let free='';
-  try{const e=await navigator.storage.estimate();if(e.quota)free=` The iPad has about ${gbs(e.quota-e.usage)} available for downloads.`}catch{}
+  try{const e=await navigator.storage.estimate();if(e.quota)free=` This device has about ${gbs(e.quota-e.usage)} available for downloads.`}catch{}
   $('dlText').textContent=(job?`Downloading: ${dlJob.done} of ${dlJob.todo} pages done.`:d?`${d.have} of ${n} pages are saved on this device.`:`Save pages on this device to read without internet.`)+free;
   $('dlNext').textContent=`Next 100 pages (about ${gbs(per*Math.min(100,n-idx))})`;
   $('dlWhole').textContent=`Whole book (${gbs(+f.size)})`;
-  $('dlNext').classList.toggle('hide',job);$('dlWhole').classList.toggle('hide',job||(d&&d.have>=n));
-  $('dlStop').classList.toggle('hide',!job);$('dlRemove').classList.toggle('hide',job||!d);
+  $('dlNext').classList.toggle('hide',!!job);$('dlWhole').classList.toggle('hide',!!(job||(d&&d.have>=n)));
+  $('dlStop').classList.toggle('hide',!job);$('dlRemove').classList.toggle('hide',!!(job||!d));
   $('dlDlg').classList.remove('hide');
 }
 async function startDownload(f,from,to,resumed){
