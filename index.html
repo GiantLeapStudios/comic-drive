@@ -873,7 +873,7 @@ function renderShelf(){
   for(const f of shown){const g=f.parents?.[0]||'';if(!groups.has(g))groups.set(g,[]);groups.get(g).push(f)}
   const fin=shown.filter(f=>isFinished(f.id));
   for(const [g,list] of groups){const l=list.filter(f=>!isFinished(f.id));if(l.length)groups.set(g,l);else groups.delete(g)}
-  const reading=shown.filter(f=>!isFinished(f.id)&&prog[f.id]&&prog[f.id].page>0).sort((a,b)=>prog[b.id].t-prog[a.id].t).slice(0,6);
+  const reading=shown.filter(f=>f.id!==resumeId&&!isFinished(f.id)&&prog[f.id]&&prog[f.id].page>0).sort((a,b)=>prog[b.id].t-prog[a.id].t).slice(0,6);
   const section=(label,list,keepOrder)=>{
     if(!list.length)return;
     const h=document.createElement('div');h.className='fold';h.textContent=label;wrap.append(h);
@@ -1786,9 +1786,11 @@ const isNew=id=>!!store.get('newIds',{})[id]&&!prog[id];
 function clearNew(id){const ids=store.get('newIds',{});if(ids[id]){delete ids[id];store.set('newIds',ids)}}
 
 /* ---------------- #12 Resume banner ---------------- */
+var resumeId=null; // the book in the Resume banner; left out of the Continue reading row
 function renderResume(show){
   const el=$('resumeBan');el.textContent='';
   const f=show&&files.filter(x=>!isFinished(x.id)&&prog[x.id]&&prog[x.id].page>0).sort((a,b)=>prog[b.id].t-prog[a.id].t)[0];
+  resumeId=f?f.id:null;
   if(!f){el.classList.add('hide');return}
   const pr=prog[f.id];
   const rc=document.createElement('div');rc.className='rc';
