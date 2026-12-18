@@ -101,6 +101,7 @@ main{flex:1;position:relative;display:flex;flex-direction:column;min-height:0}
     <div class="wrap">
       <div class="bar1">
         <h2>Your comics</h2>
+        <button id="statsBtn" title="Reading stats">Stats</button>
         <select id="folderSel" aria-label="Folder"><option value="">All folders</option></select>
         <select id="sortSel" aria-label="Sort">
           <option value="name">Sort: Name</option>
@@ -111,6 +112,7 @@ main{flex:1;position:relative;display:flex;flex-direction:column;min-height:0}
         <input id="search" type="search" placeholder="Search titles" aria-label="Search titles">
       </div>
       <div id="shelfMsg">Looking through your Drive…</div>
+      <div id="resumeBan" class="hide"></div>
       <div id="shelfWrap"></div>
     </div>
   </section>
@@ -190,6 +192,8 @@ body.fs #bar{bottom:0}body.fs #thumbs{bottom:70px}
         <button id="thumbBtn" title="Page list (T) · hold for the page grid (G)">Pages</button>
         <button id="panelBtn" title="Guided panel view (V)">Panels</button>
         <button id="issBtn" title="Issues (I)">Issues</button>
+        <button id="bmBtn" title="Bookmarks (K)">Bookmarks</button>
+        <button id="lightBtn" title="Brightness and warm light">Light</button>
         <button id="infoBtn" title="Details" aria-label="Details">ⓘ</button>
         <button id="fsBtn" title="Full screen (F)">Full screen</button>
         <button id="wakeBtn" title="Keep the screen on while reading">Stay awake</button>
@@ -202,6 +206,35 @@ body.fs #bar{bottom:0}body.fs #thumbs{bottom:70px}
   </section>
 
 <style>
+/* ---------- Bookmarks, light, stats, resume banner, new badge ---------- */
+#bmList{display:grid;gap:6px;max-height:46vh;overflow:auto}
+#bmList .iss{display:flex;gap:6px}#bmList .go{flex:1;display:flex;justify-content:space-between;gap:10px;text-align:left;min-height:48px}
+#bmList .go small{color:var(--dim)}#bmList .go.cur{border-color:#e6b422}
+#ticks i.bm{background:#e6b422;height:12px;top:-2px;width:3px}
+.sl{display:grid;grid-template-columns:64px minmax(0,1fr) 44px;align-items:center;gap:10px;margin:10px 0;color:var(--ink)}
+.sl input{accent-color:var(--acc);height:40px;padding:0;border:0;background:none}.sl span{color:var(--dim);text-align:right;font-variant-numeric:tabular-nums}
+.modal .box.wide{width:min(560px,100%)}
+.kpis{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:6px 0 16px}
+.kpi{background:#ffffff0a;border:1px solid var(--line);border-radius:10px;padding:10px 12px}
+.kpi b{display:block;font:600 26px/1.1 Inter,sans-serif;color:var(--ink)}.kpi span{font-size:13px;color:var(--dim)}
+.week{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:6px;align-items:end;height:130px;margin-bottom:4px}
+.week div{display:flex;flex-direction:column;justify-content:flex-end;align-items:center;height:100%;gap:4px;font-size:12px;color:var(--dim)}
+.week i{display:block;width:70%;min-height:3px;border-radius:4px 4px 0 0;background:var(--acc)}
+.week div.today{color:var(--ink);font-weight:600}
+#statsBtn{min-height:44px}
+#resumeBan{display:grid;grid-template-columns:auto minmax(0,1fr);gap:16px;align-items:center;background:linear-gradient(90deg,#2a1414,#1b1e26);border:1px solid #4a2626;border-radius:14px;padding:14px;margin-bottom:22px}
+#resumeBan.hide{display:none}
+#resumeBan .rc{width:84px;aspect-ratio:2/3;border-radius:6px;overflow:hidden;background:#222;box-shadow:0 6px 18px #0009}
+#resumeBan .rc img{width:100%;height:100%;object-fit:cover;display:block}
+#resumeBan small{display:block;color:var(--acc);font-weight:600;font-size:12px;letter-spacing:.3px}
+#resumeBan h3{margin:2px 0 2px;font-size:19px;line-height:1.25;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+#resumeBan .rp{color:var(--dim);font-size:14px;margin-bottom:10px}
+#resumeBan .rbar{height:4px;background:var(--line);border-radius:2px;overflow:hidden;margin-bottom:12px}#resumeBan .rbar i{display:block;height:100%;background:var(--acc)}
+#resumeBan button{min-height:46px}
+.newb{position:absolute;top:8px;left:8px;background:var(--acc2);color:#04121c;font:700 11px/1 Inter,sans-serif;letter-spacing:.5px;padding:5px 7px;border-radius:5px;pointer-events:none;z-index:1}
+.card{position:relative}
+#nameDlg,#cfm{z-index:7}
+
 /* ---------- Phone layout (narrower than 600 pt, or shorter than 500 pt as in phone landscape; set by script as body.phone) ---------- */
 #moreBtn{display:none}
 #moreSheet{position:absolute;inset:0;z-index:4;background:#0009;display:flex;align-items:flex-end}
@@ -216,7 +249,7 @@ body.fs #bar{bottom:0}body.fs #thumbs{bottom:70px}
 #moreBody #rtl::before{content:'⇠  '}#moreBody #spread::before{content:'▯▯  '}
 #moreBody #thumbBtn::before{content:'☰  '}#moreBody #panelBtn::before{content:'▦  '}
 #moreBody #issBtn::before{content:'≡  '}#moreBody #infoBtn::after{content:'  Details'}
-#moreBody #fsBtn::before{content:'⛶  '}#moreBody #wakeBtn::before{content:'☀  '}#moreBody #dlBtn::before{content:'↓  '}
+#moreBody #fsBtn::before{content:'⛶  '}#moreBody #wakeBtn::before{content:'☀  '}#moreBody #dlBtn::before{content:'↓  '}#moreBody #bmBtn::before{content:'🔖  '}#moreBody #lightBtn::before{content:'☼  '}
 #moreBody #panelBtn{grid-column:1/-1;background:#23303d;border-color:#35506a}
 #moreBody #panelBtn.on{background:var(--acc);border-color:var(--acc)}
 #moreClose{width:100%;min-height:54px;margin-top:6px;font-weight:600}
@@ -231,7 +264,10 @@ body.phone .logo{font-size:22px}
 body.phone header{padding-left:10px;padding-right:10px;gap:8px}
 body.phone header button{min-height:40px;padding:0 10px}
 body.phone #title{font-size:13px;flex-basis:60px}
-body.phone .bar1 h2{flex-basis:100%;font-size:34px}
+body.phone .bar1 h2{flex:1 1 auto;font-size:34px}
+body.phone .bar1 #folderSel{flex-basis:100%}
+body.phone #bmList .iss{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+body.phone #bmList .go{grid-column:1/-1}
 body.phone .bar1 select{flex:1 1 40%}
 body.phone #search{flex:1 1 100%}
 body.phone .shelf{grid-template-columns:repeat(2,minmax(0,1fr));gap:18px 14px}
@@ -344,6 +380,31 @@ body.barHidden #toast{bottom:150px}
       <h2 id="cfmT"></h2>
       <p id="cfmText"></p>
       <div class="row"><button id="cfmNo">Cancel</button><button id="cfmYes" class="big">Remove</button></div>
+    </div>
+  </div>
+  <div id="bmDlg" class="modal hide" role="dialog" aria-labelledby="bmT">
+    <div class="box">
+      <h2 id="bmT">Bookmarks</h2>
+      <p id="bmText"></p>
+      <div id="bmList"></div>
+      <div class="col" style="margin-top:12px"><button id="bmAdd" class="big"></button><button id="bmClose">Close</button></div>
+    </div>
+  </div>
+  <div id="lightDlg" class="modal hide" role="dialog" aria-labelledby="lightT">
+    <div class="box">
+      <h2 id="lightT">Light</h2>
+      <label class="sl">Dim <input type="range" id="dimR" min="0" max="80" step="1"><span id="dimV"></span></label>
+      <label class="sl">Warm <input type="range" id="warmR" min="0" max="100" step="1"><span id="warmV"></span></label>
+      <p class="small">Changes only the comic page, on this device. Great for reading at night.</p>
+      <div class="row" style="margin-top:14px"><button id="lightReset">Reset</button><button id="lightClose" class="big">Done</button></div>
+    </div>
+  </div>
+  <div id="statsDlg" class="modal hide" role="dialog" aria-labelledby="statsT">
+    <div class="box wide">
+      <h2 id="statsT">Reading stats</h2>
+      <div id="statsBody"></div>
+      <p class="small">Counts pages you turn and time you're actively reading, on all your devices. Idle time doesn't count.</p>
+      <div class="row" style="margin-top:14px"><button id="statsClose" class="big">Done</button></div>
     </div>
   </div>
   <div id="toast" class="hide" role="status"></div>
@@ -710,7 +771,7 @@ async function loadShelf(){
     files=list.filter(f=>/\.(cbz|cbr)$/i.test(f.name)&&+f.size>0);
     const pids=[...new Set(files.map(f=>f.parents?.[0]).filter(Boolean))].filter(id=>!folders[id]);
     await Promise.all(pids.map(async id=>{try{const j=await (await api(`${API}/files/${id}?fields=name&supportsAllDrives=true`)).json();folders[id]=j.name}catch{folders[id]='Other'}}));
-    store.set('lastFiles',files);store.set('folders',folders);
+    store.set('lastFiles',files);store.set('folders',folders);noteNew();
     renderShelf();
   }catch(e){
     if(e instanceof NeedAuth){show('welcome');return}
@@ -754,6 +815,7 @@ function renderShelf(){
   else if(!shown.length){msg.textContent='Nothing matches that search.';msg.classList.remove('hide')}
   else msg.classList.add('hide');
   const wrap=$('shelfWrap');wrap.textContent='';
+  renderResume(!seriesOpen&&!term);
   if(seriesOpen){
     const list=shown.filter(f=>skey(seriesOf(f).s)===seriesOpen).sort(byIssue);
     if(!list.length){seriesOpen=null}
@@ -852,6 +914,7 @@ function card(f){
   if(!online()&&!dls[f.id])c.classList.add('off');
   const pb=document.createElement('div');pb.className='pb';const i=document.createElement('i');
   i.style.width=fin?'100%':pr&&pr.total>1?Math.round(pr.page/(pr.total-1)*100)+'%':'0';pb.append(i);
+  if(isNew(f.id)){const nb=document.createElement('span');nb.className='newb';nb.textContent='NEW';c.append(nb)}
   c.prepend(cv,t,p,pb);c.append(more);return c;
 }
 /* ---------------- Card menu: mark finished / unread ---------------- */
@@ -966,6 +1029,7 @@ function issueAt(i){const m=curMarks();let r=null,k=-1;m.forEach((x,j)=>{if(x.p<
 function drawTicks(){
   const t=$('ticks');t.textContent='';const n=total();if(n<2)return;
   for(const m of curMarks()){if(m.p===0)continue;const i=document.createElement('i');i.style.left=(m.p/(n-1)*100)+'%';i.title=m.name;t.append(i)}
+  for(const b of bmList(src.id)){const i=document.createElement('i');i.className='bm';i.style.left=(b.p/(n-1)*100)+'%';i.title='Bookmark: '+b.name;t.append(i)}
 }
 function openIssues(){
   if(!src)return;
@@ -983,7 +1047,8 @@ function openIssues(){
   const p=shown[0]??idx;$('issAdd').textContent=`Mark issue start at page ${p+1}`;
   $('issDlg').classList.remove('hide');
 }
-function askName(text,val){
+function askName(text,val,title){
+  $('nameT').textContent=title||'Name this issue';
   return new Promise(res=>{
     $('nameText').textContent=text;$('nameIn').value=val||'';$('nameDlg').classList.remove('hide');setTimeout(()=>{$('nameIn').focus();$('nameIn').select()},50);
     const done=v=>{$('nameDlg').classList.add('hide');$('nameYes').onclick=$('nameNo').onclick=$('nameIn').onkeydown=null;res(v)};
@@ -1094,7 +1159,7 @@ const isWide=i=>{const d=dims.get(i);return d&&d.w>d.h*1.1};
 async function openComic(f,page){
   const offlineOk=!!dls[f.id];
   if(!tokenOk()&&!offlineOk){store.set('resume',{id:f.id,page:page??prog[f.id]?.page??0});needAuth();return}
-  resetCaches();src=null;cur=f;
+  resetCaches();src=null;cur=f;clearNew(f.id);statLast=null;
   show('reader');$('pages').replaceChildren();
   $('title').textContent=niceTitle(f.name);document.title=niceTitle(f.name)+' · Comic Drive';
   $('loading').textContent='Opening…';$('loading').classList.remove('hide');
@@ -1169,7 +1234,7 @@ async function render(){
   updateCount();
   $('slider').value=ids[0]+1;
   $('prev').disabled=ids[0]===0;$('next').disabled=last>=n-1;
-  markThumb();setProgress(src.id,ids[0],n,last>=n-1);trimCache();autoAhead();showIssueTitle();
+  markThumb();setProgress(src.id,ids[0],n,last>=n-1);statPage(ids);trimCache();autoAhead();showIssueTitle();
   for(let k=1;k<=3;k++)if(last+k<n)pageUrl(last+k).catch(()=>{});
 }
 function updateCount(){
@@ -1210,6 +1275,7 @@ function markThumb(){
   if(S.thumbs&&t.children[shown[0]])t.children[shown[0]].scrollIntoView({inline:'center',block:'nearest'});
 }
 function applySettings(){
+  applyLight();
   $('fit').value=S.fit;
   $('wakeBtn').classList.toggle('on',S.wake);$('aheadSel').value=String(S.ahead);
   $('spread').classList.toggle('on',S.spread);$('panelBtn').classList.toggle('on',S.guided);
@@ -1592,6 +1658,164 @@ for(const ev of ['pointermove','keydown','pointerdown'])addEventListener(ev,wake
 document.addEventListener('visibilitychange',()=>{if(document.hidden){saveProgress();ahead.gen++}else if(src){keepAwake();autoAhead()}});
 addEventListener('pagehide',saveProgress);
 
+/* ---------------- Small synced files in the private Drive app folder (bookmarks, stats) ----------------
+   Same pattern as progress.json and marks.json: one JSON object, each key stamped with a time,
+   newest wins when two devices disagree. */
+function syncFile(name,key,delay){
+  const o={data:store.get(key,{}),file:null,timer:null,busy:false,dirty:false};
+  o.merge=r=>{for(const [k,v] of Object.entries(r||{}))if(!o.data[k]||(v.t||0)>(o.data[k].t||0))o.data[k]=v;store.set(key,o.data)};
+  o.load=async()=>{if(!tokenOk()||!online())return;try{if(!o.file)o.file=await findApp(name);if(o.file)o.merge(await (await api(`${API}/files/${o.file}?alt=media`)).json())}catch{}};
+  o.set=(k,v)=>{v.t=Date.now();o.data[k]=v;store.set(key,o.data);o.dirty=true;clearTimeout(o.timer);o.timer=setTimeout(o.save,delay)};
+  o.save=async()=>{
+    if(!o.dirty||o.busy||!tokenOk())return;
+    o.busy=true;o.dirty=false;
+    try{
+      if(!o.file)o.file=await findApp(name);
+      if(o.file){try{o.merge(await (await api(`${API}/files/${o.file}?alt=media`)).json())}catch{}}
+      const body=JSON.stringify(o.data);
+      if(o.file)await api(`https://www.googleapis.com/upload/drive/v3/files/${o.file}?uploadType=media`,{method:'PATCH',headers:{'Content-Type':'application/json'},body});
+      else{
+        const b='cdr'+Math.random().toString(36).slice(2);
+        const mp=`--${b}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify({name,parents:['appDataFolder']})}\r\n--${b}\r\nContent-Type: application/json\r\n\r\n${body}\r\n--${b}--`;
+        o.file=(await (await api('https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id',{method:'POST',headers:{'Content-Type':'multipart/related; boundary='+b},body:mp})).json()).id;
+      }
+    }catch{o.dirty=true}
+    o.busy=false;if(o.dirty)o.timer=setTimeout(o.save,5000);
+  };
+  return o;
+}
+const bm=syncFile('bookmarks.json','bm',1200);
+const stats=syncFile('stats.json','stats',20000);
+addEventListener('pagehide',()=>{bm.save();stats.save()});
+document.addEventListener('visibilitychange',()=>{if(document.hidden){bm.save();stats.save()}});
+
+/* ---------------- #9 Bookmarks ---------------- */
+function bmList(id){return (bm.data[id]?.list||[]).slice().sort((a,b)=>a.p-b.p)}
+function setBm(id,list){bm.set(id,{list});drawTicks()}
+function openBookmarks(){
+  if(!src)return;
+  const here=shown[0]??idx,list=bmList(src.id),L=$('bmList');L.textContent='';
+  $('bmText').textContent=list.length?'Tap a bookmark to jump there. They sync to your other devices.':'No bookmarks in this comic yet.';
+  for(const b of list){
+    const row=document.createElement('div');row.className='iss';
+    const go=document.createElement('button');go.className='go'+(b.p===here?' cur':'');
+    const a=document.createElement('span');a.textContent=b.name;const sm=document.createElement('small');sm.textContent='p. '+(b.p+1);go.append(a,sm);
+    go.onclick=()=>{$('bmDlg').classList.add('hide');goTo(b.p)};
+    const ed=document.createElement('button');ed.textContent='Rename';
+    ed.onclick=async()=>{const v=await askName('Rename this bookmark.',b.name,'Rename bookmark');if(v){setBm(src.id,bmList(src.id).map(x=>x.p===b.p?{...x,name:v}:x));openBookmarks()}};
+    const rm=document.createElement('button');rm.textContent='Remove';
+    rm.onclick=async()=>{if(await confirmBox('Remove bookmark?',`Remove the bookmark “${b.name}” on page ${b.p+1}? The page itself isn't affected.`)){setBm(src.id,bmList(src.id).filter(x=>x.p!==b.p));openBookmarks()}};
+    row.append(go,ed,rm);L.append(row);
+  }
+  const has=list.some(b=>b.p===here);
+  $('bmAdd').textContent=has?`Page ${here+1} is bookmarked`:`🔖 Bookmark page ${here+1}`;
+  $('bmAdd').disabled=has;
+  $('bmDlg').classList.remove('hide');
+}
+async function addBookmark(){
+  if(!src)return;
+  const here=shown[0]??idx,iss=issueAt(here);
+  const def=iss?`${iss.name}, p. ${here-iss.p+1}`:`Page ${here+1}`;
+  const name=await askName('Give this bookmark a name, or keep the suggestion.',def,'New bookmark');
+  if(!name)return;
+  setBm(src.id,[...bmList(src.id).filter(x=>x.p!==here),{p:here,name}]);
+  toast(`Bookmarked page ${here+1}.`);openBookmarks();
+}
+
+/* ---------------- #4 Dim and warm light (per device) ---------------- */
+function applyLight(){
+  const d=+(S.dim||0),w=+(S.warm||0);
+  $('pages').style.filter=d||w?`brightness(${(1-d/100).toFixed(2)}) sepia(${(w*0.006).toFixed(2)}) saturate(${(1+w*0.004).toFixed(2)}) hue-rotate(${(-w*0.08).toFixed(1)}deg)`:'';
+  $('dimR').value=d;$('warmR').value=w;$('dimV').textContent=d+'%';$('warmV').textContent=w+'%';
+  $('lightBtn').classList.toggle('on',!!(d||w));
+}
+function openLight(){applyLight();$('lightDlg').classList.remove('hide')}
+
+/* ---------------- #19 "New" badge ---------------- */
+// Comics added to Drive since this device last looked at the shelf. Cleared when opened (or after 30 days).
+function noteNew(){
+  const now=Date.now(),seen=store.get('seenAt',0),ids=store.get('newIds',{});
+  if(seen){for(const f of files){const c=Date.parse(f.createdTime||'')||0;if(c>seen&&!prog[f.id])ids[f.id]=c}}
+  for(const [k,c] of Object.entries(ids))if(now-c>30*864e5||!files.some(f=>f.id===k))delete ids[k];
+  store.set('newIds',ids);store.set('seenAt',now);
+}
+const isNew=id=>!!store.get('newIds',{})[id]&&!prog[id];
+function clearNew(id){const ids=store.get('newIds',{});if(ids[id]){delete ids[id];store.set('newIds',ids)}}
+
+/* ---------------- #12 Resume banner ---------------- */
+function renderResume(show){
+  const el=$('resumeBan');el.textContent='';
+  const f=show&&files.filter(x=>!isFinished(x.id)&&prog[x.id]&&prog[x.id].page>0).sort((a,b)=>prog[b.id].t-prog[a.id].t)[0];
+  if(!f){el.classList.add('hide');return}
+  const pr=prog[f.id];
+  const rc=document.createElement('div');rc.className='rc';
+  loadCover(f).then(u=>{if(u){const im=document.createElement('img');im.alt='';im.src=u;rc.append(im)}}).catch(()=>{});
+  const tx=document.createElement('div');
+  const sm=document.createElement('small');sm.textContent='PICK UP WHERE YOU LEFT OFF';
+  const h=document.createElement('h3');h.textContent=niceTitle(f.name);
+  const iss=(marks[f.id]?.list||[]).filter(m=>m.p<=pr.page).sort((a,b)=>b.p-a.p)[0];
+  const rp=document.createElement('div');rp.className='rp';rp.textContent=(iss?iss.name+' · ':'')+`Page ${pr.page+1} of ${pr.total}`;
+  const bar=document.createElement('div');bar.className='rbar';const i=document.createElement('i');i.style.width=Math.round(pr.page/Math.max(1,pr.total-1)*100)+'%';bar.append(i);
+  const go=document.createElement('button');go.className='big';go.textContent='Resume ›';go.onclick=()=>openComic(f);
+  tx.append(sm,h,rp,bar,go);el.append(rc,tx);el.classList.remove('hide');
+}
+
+/* ---------------- #20 Reading stats ----------------
+   Pages: each new page you move forward to. Time: 15-second steps, counted only while a comic is on screen,
+   you've touched the screen in the last 90 s, and you've been on the current page under 3 minutes.
+   Stored per day per device (so two devices never overwrite each other) in stats.json. */
+const devId=store.get('devId',null)||(()=>{const d=Math.random().toString(36).slice(2,10);store.set('devId',d);return d})();
+const dayKey=(d=new Date())=>`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
+let statLast=null,pageSince=Date.now(),lastTouch=Date.now();
+function bump(field,n){const k=dayKey()+'|'+devId,v=Object.assign({p:0,s:0},stats.data[k]);v[field]+=n;stats.set(k,v)}
+function statPage(ids){
+  const p=ids[0];pageSince=Date.now();lastTouch=Date.now();
+  // only normal page turns count; jumps (slider, bookmarks, issues) don't
+  if(statLast&&statLast.id===src.id&&p>statLast.p&&p-statLast.p<=1)bump('p',ids[ids.length-1]-statLast.p);
+  statLast={id:src.id,p:ids[ids.length-1]};
+}
+for(const ev of ['pointerdown','keydown','wheel'])addEventListener(ev,()=>{lastTouch=Date.now()},{passive:true});
+setInterval(()=>{
+  if(!src||document.hidden||$('reader').classList.contains('hide'))return;
+  const now=Date.now();
+  if(now-lastTouch>90e3||now-pageSince>180e3)return;
+  bump('s',15);
+},15000);
+function statDays(){ // {day:{p,s}} summed over devices
+  const out={};for(const [k,v] of Object.entries(stats.data)){const d=k.split('|')[0];out[d]=out[d]||{p:0,s:0};out[d].p+=v.p||0;out[d].s+=v.s||0}return out;
+}
+const fmtTime=s=>s>=3600?`${Math.floor(s/3600)} h ${Math.round(s%3600/60)} min`:`${Math.round(s/60)} min`;
+async function openStats(){
+  $('statsBody').textContent='Loading…';$('statsDlg').classList.remove('hide');
+  await stats.load();
+  const days=statDays(),today=new Date(),week=[];
+  for(let i=6;i>=0;i--){const d=new Date(today);d.setDate(d.getDate()-i);const k=dayKey(d);week.push({k,lbl:d.toLocaleDateString(undefined,{weekday:'short'}),...(days[k]||{p:0,s:0})})}
+  const wp=week.reduce((a,x)=>a+x.p,0),ws=week.reduce((a,x)=>a+x.s,0);
+  let streak=0;{const d=new Date(today);if(!(days[dayKey(d)]?.p))d.setDate(d.getDate()-1);while(days[dayKey(d)]?.p){streak++;d.setDate(d.getDate()-1)}}
+  const sorted=Object.keys(days).filter(k=>days[k].p).sort();let best=0,run=0,prev=null;
+  for(const k of sorted){const d=new Date(k+'T12:00');run=prev&&(d-prev)/864e5<1.5?run+1:1;best=Math.max(best,run);prev=d}
+  const finAll=Object.values(prog).filter(p=>p.f||(p.total&&p.page>=p.total-1)),wkAgo=Date.now()-7*864e5;
+  const finWk=finAll.filter(p=>p.t>wkAgo).length;
+  const b=$('statsBody');b.textContent='';
+  const k=document.createElement('div');k.className='kpis';
+  for(const [v,l] of [[wp,'pages this week'],[fmtTime(ws),'reading this week'],[streak+(streak===1?' day':' days'),`current streak · best ${best}`],[finAll.length,`books finished · ${finWk} this week`]]){
+    const c=document.createElement('div');c.className='kpi';const bb=document.createElement('b');bb.textContent=v;const sp=document.createElement('span');sp.textContent=l;c.append(bb,sp);k.append(c)}
+  const max=Math.max(1,...week.map(x=>x.p));
+  const w=document.createElement('div');w.className='week';
+  for(const x of week){const c=document.createElement('div');if(x.k===dayKey())c.classList.add('today');const n=document.createElement('span');n.textContent=x.p||'';const i=document.createElement('i');i.style.height=Math.round(x.p/max*90)+'%';const l=document.createElement('span');l.textContent=x.lbl;c.append(n,i,l);c.title=`${x.p} pages · ${fmtTime(x.s)}`;w.append(c)}
+  const cap=document.createElement('p');cap.className='small';cap.style.margin='0 0 4px';cap.textContent='Pages read, last 7 days';
+  b.append(k,cap,w);
+}
+
+/* wiring */
+$('bmBtn').onclick=openBookmarks;$('bmAdd').onclick=addBookmark;$('bmClose').onclick=()=>$('bmDlg').classList.add('hide');
+$('lightBtn').onclick=openLight;$('lightClose').onclick=()=>$('lightDlg').classList.add('hide');
+$('dimR').oninput=e=>{S.dim=+e.target.value;applyLight();saveSettings()};
+$('warmR').oninput=e=>{S.warm=+e.target.value;applyLight();saveSettings()};
+$('lightReset').onclick=()=>{S.dim=0;S.warm=0;applyLight();saveSettings()};
+$('statsBtn').onclick=openStats;$('statsClose').onclick=()=>$('statsDlg').classList.add('hide');
+addEventListener('keydown',e=>{if(src&&!e.metaKey&&!e.ctrlKey&&!e.altKey&&/^[kK]$/.test(e.key)&&!/INPUT|SELECT/.test(e.target.tagName)&&$('nameDlg').classList.contains('hide'))openBookmarks()});
+
 /* ---------------- Phone layout ----------------
    Under 600 pt wide (or under 500 pt tall, a phone on its side) the bar keeps only the slider, page count and "More"; every other control
    moves (the same buttons, with their handlers) into a slide-up panel. Wider screens are unchanged. */
@@ -1642,6 +1866,7 @@ if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(
   show('shelfScreen');updateHeader();
   if(files.length)renderShelf();
   try{await loadProgress()}catch(e){if(e instanceof NeedAuth){needAuth();return}}
+  bm.load();stats.load();
   loadMarks();
   await loadShelf();
   updateHeader();
