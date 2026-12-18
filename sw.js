@@ -1,7 +1,7 @@
 // Lets Comic Drive open with no internet (for reading downloaded comics).
 // Only the app's own files and its fonts are cached here; comic pages live in the app's own storage,
 // and nothing from Google Drive passes through this file.
-const CACHE = 'comic-drive-v3';
+const CACHE = 'comic-drive-v4';
 const SHELL = ['./', './index.html', './apple-touch-icon.png', './icon-512.png', './favicon.png', './unrar.mjs', './unrar.wasm'];
 
 self.addEventListener('install', e => {

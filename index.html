@@ -172,6 +172,7 @@ body.fs #bar{bottom:0}body.fs #thumbs{bottom:70px}
       </div>
       <div id="sw"><input type="range" id="slider" min="1" max="1" value="1" aria-label="Page"><div id="ticks"></div></div>
       <span id="count">–</span>
+      <button id="moreBtn" aria-label="More reading controls" aria-haspopup="dialog">⋯ More</button>
       <div class="grp">
         <select id="fit" aria-label="Fit">
           <option value="page">Fit page</option>
@@ -195,7 +196,48 @@ body.fs #bar{bottom:0}body.fs #thumbs{bottom:70px}
         <button id="dlBtn" title="Save pages for offline reading">Download</button>
       </div>
     </div>
+    <div id="moreSheet" class="hide" role="dialog" aria-label="Reading controls">
+      <div class="sheet"><div class="grab"></div><div id="moreBody"></div><button id="moreClose">Done</button></div>
+    </div>
   </section>
+
+<style>
+/* ---------- Phone layout (narrower than 600 pt, or shorter than 500 pt as in phone landscape; set by script as body.phone) ---------- */
+#moreBtn{display:none}
+#moreSheet{position:absolute;inset:0;z-index:4;background:#0009;display:flex;align-items:flex-end}
+#moreSheet .sheet{width:100%;max-height:82%;overflow:auto;background:var(--panel);border-radius:18px 18px 0 0;border-top:1px solid var(--line);padding:10px 14px max(14px,env(safe-area-inset-bottom));animation:sheetUp .2s ease}
+@keyframes sheetUp{from{transform:translateY(40%);opacity:.4}}
+#moreSheet .grab{width:44px;height:5px;border-radius:3px;background:#ffffff59;margin:0 auto 14px}
+#moreBody .grp{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-bottom:8px}
+#moreBody .grp:has(#fit){grid-template-columns:minmax(0,1fr) 56px 64px 56px;align-items:center}
+#moreBody button,#moreBody select{width:100%;min-height:54px;font-size:16px;padding:0 14px;text-align:left}
+#moreBody #zout,#moreBody #zin{text-align:center;padding:0;font-size:22px}
+#moreBody #zoomv{min-width:0}
+#moreBody #rtl::before{content:'⇠  '}#moreBody #spread::before{content:'▯▯  '}
+#moreBody #thumbBtn::before{content:'☰  '}#moreBody #panelBtn::before{content:'▦  '}
+#moreBody #issBtn::before{content:'≡  '}#moreBody #infoBtn::after{content:'  Details'}
+#moreBody #fsBtn::before{content:'⛶  '}#moreBody #wakeBtn::before{content:'☀  '}#moreBody #dlBtn::before{content:'↓  '}
+#moreBody #panelBtn{grid-column:1/-1;background:#23303d;border-color:#35506a}
+#moreBody #panelBtn.on{background:var(--acc);border-color:var(--acc)}
+#moreClose{width:100%;min-height:54px;margin-top:6px;font-weight:600}
+body.phone #prev,body.phone #next{display:none}
+body.phone #bar{flex-wrap:nowrap;gap:10px;padding:8px 12px;padding-bottom:max(8px,env(safe-area-inset-bottom))}
+body.phone #bar #slider{height:48px}
+body.phone #sw{flex:1 1 auto}
+body.phone #count{min-width:0;font-size:14px;white-space:nowrap}
+body.phone #moreBtn{display:block;flex:none;min-height:48px;padding:0 14px;font-size:15px}
+body.phone.portrait #spread{display:none}
+body.phone .logo{font-size:22px}
+body.phone header{padding-left:10px;padding-right:10px;gap:8px}
+body.phone header button{min-height:40px;padding:0 10px}
+body.phone #title{font-size:13px;flex-basis:60px}
+body.phone .bar1 h2{flex-basis:100%;font-size:34px}
+body.phone .bar1 select{flex:1 1 40%}
+body.phone #search{flex:1 1 100%}
+body.phone .shelf{grid-template-columns:repeat(2,minmax(0,1fr));gap:18px 14px}
+body.phone #barHandle{bottom:calc(56px + env(safe-area-inset-bottom))}
+@media(max-width:600px),(max-height:500px){body.fs #thumbs{bottom:64px}}
+</style>
 
 <style>
 .modal{position:absolute;inset:0;background:#000b;display:grid;place-items:center;z-index:5;padding:16px}
@@ -1095,6 +1137,7 @@ function closeReader(){
 function toShelf(){closeReader();show('shelfScreen');renderShelf();updateHeader()}
 function spreadAt(i){
   if(S.guided)return[i];
+  if(document.body.classList.contains('phone')&&document.body.classList.contains('portrait'))return[i]; // too small for two pages
   if(!S.spread||i===0||isWide(i))return[i];
   if(i+1<total()&&!isWide(i+1))return[i,i+1];
   return[i];
@@ -1548,6 +1591,32 @@ let idleT;const wake=()=>{document.body.classList.remove('idle');clearTimeout(id
 for(const ev of ['pointermove','keydown','pointerdown'])addEventListener(ev,wake);
 document.addEventListener('visibilitychange',()=>{if(document.hidden){saveProgress();ahead.gen++}else if(src){keepAwake();autoAhead()}});
 addEventListener('pagehide',saveProgress);
+
+/* ---------------- Phone layout ----------------
+   Under 600 pt wide (or under 500 pt tall, a phone on its side) the bar keeps only the slider, page count and "More"; every other control
+   moves (the same buttons, with their handlers) into a slide-up panel. Wider screens are unchanged. */
+const mqPhone=matchMedia('(max-width:600px), (max-height:500px)'),mqPortrait=matchMedia('(orientation:portrait)');
+const moreGrps=[...document.querySelectorAll('#bar .grp')].filter(g=>!g.contains($('prev')));
+function applyPhone(){
+  const ph=mqPhone.matches,pt=mqPortrait.matches;
+  const changed=ph!==document.body.classList.contains('phone')||pt!==document.body.classList.contains('portrait');
+  document.body.classList.toggle('phone',ph);document.body.classList.toggle('portrait',pt);
+  const home=ph?$('moreBody'):$('bar');
+  for(const g of moreGrps)if(g.parentNode!==home)home.append(g);
+  if(!ph)closeMore();
+  if(changed&&src)render();
+}
+function openMore(){$('moreSheet').classList.remove('hide');$('moreClose').focus()}
+function closeMore(){$('moreSheet').classList.add('hide')}
+$('moreBtn').onclick=openMore;$('moreClose').onclick=closeMore;
+$('moreSheet').addEventListener('click',e=>{
+  if(e.target===$('moreSheet'))return closeMore();               // tapped outside the panel
+  const b=e.target.closest('#moreBody button');
+  if(b&&!['zout','zin','rtl','spread','wakeBtn'].includes(b.id))setTimeout(closeMore,0); // toggles stay open
+});
+addEventListener('keydown',e=>{if(e.key==='Escape'&&!$('moreSheet').classList.contains('hide')){e.stopImmediatePropagation();closeMore()}},true);
+mqPhone.addEventListener('change',applyPhone);mqPortrait.addEventListener('change',applyPhone);
+applyPhone();
 
 /* ---------------- Start ---------------- */
 if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
