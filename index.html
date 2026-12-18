@@ -61,7 +61,7 @@ main{flex:1;position:relative;display:flex;flex-direction:column;min-height:0}
       <div class="grid"><i style="--c:#3fb8ff"></i><i style="--c:#ffd23f"></i><i style="--c:#ff5a4e">POW!</i><i style="--c:#7be07b"></i><i style="--c:#c58bff"></i></div>
       <div>
         <h1>Your comics, straight from Google Drive</h1>
-        <p>Sign in once and every .cbz in your Drive shows up as a shelf. Pages stream as you read, so even a 2 GB omnibus opens in seconds, and your place follows you between devices.</p>
+        <p>Sign in once and every .cbz and .cbr in your Drive shows up as a shelf. Pages stream as you read, so even a 2 GB omnibus opens in seconds, and your place follows you between devices.</p>
         <button class="big" id="signInBtn">Sign in with Google</button>
         <div id="authErr"></div>
         <p class="note">Read-only: this app can look at your Drive files but never change or delete them. Your reading positions are kept in a private app folder in your own Drive.</p>
@@ -121,6 +121,9 @@ main{flex:1;position:relative;display:flex;flex-direction:column;min-height:0}
 #pages{margin:auto;display:flex;padding:8px;flex:none}
 #pages img{flex:none;max-width:none}
 #pages.rtl{flex-direction:row-reverse}
+#stage.guided{overflow:hidden}
+#pages.guided{transform-origin:0 0;transition:transform .35s ease}
+@media (prefers-reduced-motion:reduce){#pages.guided{transition:none}}
 #pages img{display:block;user-select:none;-webkit-user-drag:none;box-shadow:0 6px 30px #000a;background:#222}
 #loading{position:absolute;inset:0;display:grid;place-items:center;color:var(--dim);pointer-events:none;text-align:center;padding:20px}
 .hint{position:absolute;top:50%;width:56px;height:56px;margin-top:-28px;border-radius:50%;background:#000a;display:grid;place-items:center;font-size:26px;opacity:0;transition:opacity .2s;pointer-events:none}
@@ -175,6 +178,7 @@ body.fs #bar{bottom:0}body.fs #thumbs{bottom:57px}
         <button id="rtl" title="Right-to-left / manga (M)">Manga</button>
         <button id="thumbBtn" title="Page list (T)">Pages</button>
         <button id="gridBtn" title="Page grid (G)">Grid</button>
+        <button id="panelBtn" title="Guided panel view (V)">Panels</button>
         <button id="issBtn" title="Issues (I)">Issues</button>
         <button id="infoBtn" title="Details" aria-label="Details">ⓘ</button>
         <button id="fsBtn" title="Full screen (F)">Full screen</button>
@@ -311,15 +315,16 @@ const store={
   set(k,v){try{localStorage.setItem('cdr:'+k,JSON.stringify(v))}catch{}},
   del(k){try{localStorage.removeItem('cdr:'+k)}catch{}}
 };
-const S=Object.assign({fit:'page',spread:false,rtl:false,thumbs:false,wake:true,ahead:50,sort:'name',finOpen:true},store.get('settings',{}));
+const S=Object.assign({fit:'page',spread:false,rtl:false,thumbs:false,guided:false,wake:true,ahead:50,sort:'name',finOpen:true},store.get('settings',{}));
 const saveSettings=()=>store.set('settings',S);
 function toast(m,ms=4000){const t=$('toast');t.textContent=m;t.classList.remove('hide');clearTimeout(toast.t);toast.t=setTimeout(()=>t.classList.add('hide'),ms)}
 function show(id){for(const s of ['welcome','shelfScreen','reader'])$(s).classList.toggle('hide',s!==id)}
-const niceTitle=n=>n.replace(/\.(cbz|zip)$/i,'').replace(/_/g,' ').replace(/\s*\((?!\d{4}\))[^)]*\)/g,'').replace(/\s+/g,' ').trim()||n;
+const niceTitle=n=>n.replace(/\.(cbz|cbr|zip|rar)$/i,'').replace(/_/g,' ').replace(/\s*\((?!\d{4}\))[^)]*\)/g,'').replace(/\s+/g,' ').trim()||n;
 
 /* ---------------- Google sign-in (redirect, no popups) ---------------- */
 const auth={token:null,exp:0};
 class NeedAuth extends Error{}
+class SolidRar extends Error{constructor(){super("this .cbr has to be downloaded whole before it can be read")}}
 function loadToken(){const t=store.get('tok',null);if(t&&t.exp>Date.now()+30000){auth.token=t.token;auth.exp=t.exp}}
 function tokenOk(){return auth.token&&auth.exp>Date.now()+15000}
 let silentFailed=false;
@@ -423,7 +428,129 @@ async function readZipDir(id,size){
   const ci=out.find(e=>/(^|\/)comicinfo\.xml$/i.test(e.n)&&!/__MACOSX/.test(e.n))||null;
   return {pages:out.filter(e=>IMG.test(e.n)&&!/(^|\/)(__MACOSX|\.)/.test(e.n)).sort((a,b)=>coll.compare(a.n,b.n)),ci};
 }
+/* ---------------- .cbr (RAR) support ---------------- */
+// Reads a RAR (.cbr) archive's file list with small range reads, and pulls single files out.
+// readRange(start,end) -> Promise<ArrayBuffer>, end exclusive.
+const SIG4=[0x52,0x61,0x72,0x21,0x1a,0x07,0x00],SIG5=[0x52,0x61,0x72,0x21,0x1a,0x07,0x01,0x00];
+const eq=(u,s,o=0)=>s.every((b,i)=>u[o+i]===b);
+function vint(u,p){let v=0,m=1,b;do{b=u[p++];v+=(b&0x7f)*m;m*=128}while(b&0x80);return[v,p]}
+async function rarIndex(readRange,size,onProgress){
+  const head=new Uint8Array(await readRange(0,Math.min(size,8)));
+  const v5=eq(head,SIG5),v4=!v5&&eq(head,SIG4);
+  if(!v4&&!v5)throw new Error("This doesn't look like a .cbr (RAR) file.");
+  const out={ver:v5?5:4,sigLen:v5?8:7,solid:false,main:null,files:[]};
+  let pos=out.sigLen,chunk=1024,guard=0;
+  while(pos<size&&guard++<200000){
+    let u=new Uint8Array(await readRange(pos,Math.min(size,pos+chunk)));
+    if(u.length<7)break;
+    if(v4){
+      const dv=new DataView(u.buffer,u.byteOffset);
+      const type=u[2],flags=dv.getUint16(3,true),hs=dv.getUint16(5,true);
+      if(hs<7)throw new Error('Damaged .cbr file.');
+      if(hs>u.length){chunk=hs+64;continue}
+      let add=0;if(flags&0x8000&&hs>=11)add=dv.getUint32(7,true);
+      if(type===0x73){
+        out.main=[pos,pos+hs];out.solid=!!(flags&0x08);
+        if(flags&0x80)throw new Error('This .cbr is password-protected.');
+        if(flags&0x01)throw new Error('Split (multi-part) .cbr files are not supported.');
+      }else if(type===0x74){
+        let pack=dv.getUint32(7,true),no=32;const method=u[25],nl=dv.getUint16(26,true);
+        if(flags&0x100){pack+=dv.getUint32(32,true)*4294967296;no=40}
+        let nb=u.subarray(no,no+nl);if(flags&0x200){const z=nb.indexOf(0);if(z>=0)nb=nb.subarray(0,z)}
+        const name=new TextDecoder().decode(nb).replace(/\\/g,'/');
+        const dir=(flags&0xe0)===0xe0;
+        if(!dir)out.files.push({n:name,h:[pos,pos+hs],o:pos+hs,c:pack,store:method===0x30,enc:!!(flags&0x04),split:!!(flags&0x03)});
+        add=pack;
+      }else if(type===0x7b)break;
+      pos+=hs+add;
+    }else{
+      if(u.length<8)break;
+      const[hsz,p1]=vint(u,4);const total=p1+hsz;
+      if(total>u.length){chunk=total+64;continue}
+      let p=p1,type,flags,extra=0,data=0;
+      [type,p]=vint(u,p);[flags,p]=vint(u,p);
+      if(flags&1)[extra,p]=vint(u,p);
+      if(flags&2)[data,p]=vint(u,p);
+      if(type===1){
+        let af;[af,p]=vint(u,p);out.main=[pos,pos+total];out.af=af;out.solid=!!(af&4);
+        if(af&1)throw new Error('Split (multi-part) .cbr files are not supported.');
+      }else if(type===4)throw new Error('This .cbr is password-protected.');
+      else if(type===2){
+        let ff,unp,attr,ci,os,nl;[ff,p]=vint(u,p);[unp,p]=vint(u,p);[attr,p]=vint(u,p);
+        if(ff&2)p+=4;if(ff&4)p+=4;
+        [ci,p]=vint(u,p);[os,p]=vint(u,p);[nl,p]=vint(u,p);
+        const name=new TextDecoder().decode(u.subarray(p,p+nl)).replace(/\\/g,'/');
+        let enc=false;
+        if(extra){let q=p1+hsz-extra;const qe=p1+hsz;while(q<qe){let rs,rt;[rs,q]=vint(u,q);const st=q;[rt]=vint(u,q);if(rt===1)enc=true;q=st+rs}}
+        if(!(ff&1))out.files.push({n:name,h:[pos,pos+total],o:pos+total,c:data,store:((ci>>7)&7)===0,enc,split:!!(flags&0x18)});
+      }else if(type===5)break;
+      pos+=total+data;
+    }
+    chunk=1024;
+    if(onProgress&&out.files.length%25===0)onProgress(out.files.length,pos/size);
+  }
+  if(!out.main)throw new Error('Damaged .cbr file.');
+  return out;
+}
+let unrarP=null;
+function setUnrarLoader(fn){unrarP=null;loadUnrar=fn}
+let loadUnrar=null;
+// One file out of the archive. Stored files are a plain slice; packed ones go through the unrar decoder
+// on a tiny one-file archive built from the original headers (works for non-solid archives).
+async function rarExtract(readRange,idx,e){
+  if(e.enc)throw new Error('This .cbr is password-protected.');
+  if(e.split)throw new Error('Split (multi-part) .cbr files are not supported.');
+  if(e.store)return new Uint8Array(await readRange(e.o,e.o+e.c));
+  if(idx.solid)throw new Error('SOLID');
+  const [sig,main0,hdr,data]=await Promise.all([readRange(0,idx.sigLen),idx.ver===4?readRange(idx.main[0],idx.main[1]):null,readRange(e.h[0],e.h[1]),readRange(e.o,e.o+e.c)]);
+  const main=idx.ver===4?main0:rar5Main(idx.af||0); // fresh RAR5 main header without the quick-open locator
+  const end=idx.ver===4?new Uint8Array([0xc4,0x3d,0x7b,0x00,0x40,0x07,0x00]):new Uint8Array([0x1d,0x77,0x56,0x51,0x03,0x05,0x04,0x00]);
+  const parts=[sig,main,hdr,data].map(b=>new Uint8Array(b));parts.push(end);
+  const buf=new Uint8Array(parts.reduce((s,a)=>s+a.length,0));let o=0;for(const a of parts){buf.set(a,o);o+=a.length}
+  return (await unrarAll(buf.buffer,[e.n]))[0];
+}
+async function getUnrar(){return unrarP||(unrarP=loadUnrar())}
+async function unrarAll(ab,only){
+  const {createExtractorFromData,wasmBinary}=await getUnrar();
+  const ex=await createExtractorFromData({data:ab,wasmBinary:wasmBinary.slice(0)});
+  const r=ex.extract(only?{files:only}:{});
+  const out=[];for(const f of r.files){if(f.extraction)out.push(f.extraction)}
+  if(only&&!out.length)throw new Error('Could not unpack this page.');
+  return out;
+}
+async function rarExtractWhole(ab){ // for solid archives: every page in one pass, in archive order
+  const {createExtractorFromData,wasmBinary}=await getUnrar();
+  const ex=await createExtractorFromData({data:ab,wasmBinary:wasmBinary.slice(0)});
+  const out=new Map();for(const f of ex.extract({}).files){if(f.extraction)out.set(f.fileHeader.name.replace(/\\/g,'/'),f.extraction)}
+  return out;
+}
+
+const CRC=(()=>{const t=new Uint32Array(256);for(let n=0;n<256;n++){let c=n;for(let k=0;k<8;k++)c=c&1?0xedb88320^(c>>>1):c>>>1;t[n]=c>>>0}return t})();
+function crc32(u){let c=0xffffffff;for(const b of u)c=CRC[(c^b)&255]^(c>>>8);return (c^0xffffffff)>>>0}
+function venc(v){const o=[];do{let b=v%128;v=Math.floor(v/128);if(v)b|=128;o.push(b)}while(v);return o}
+function rar5Main(af){
+  const body=[...venc(1),...venc(0),...venc(af&~1)],sz=venc(body.length),h=new Uint8Array([...sz,...body]);
+  const c=crc32(h),out=new Uint8Array(4+h.length);new DataView(out.buffer).setUint32(0,c,true);out.set(h,4);return out.buffer;
+}
+
+setUnrarLoader(async()=>{const m=await import('./unrar.mjs');const w=await (await fetch('./unrar.wasm')).arrayBuffer();return{createExtractorFromData:m.createExtractorFromData,wasmBinary:w}});
+async function readArchiveDir(f,onProgress){
+  const head=new Uint8Array(await readRange(f.id,0,Math.min(+f.size,8)));
+  if(head[0]===0x52&&head[1]===0x61&&head[2]===0x72&&head[3]===0x21){
+    const idx=await rarIndex((a,b)=>readRange(f.id,a,b),+f.size,onProgress);
+    const R={ver:idx.ver,sigLen:idx.sigLen,main:idx.main,af:idx.af||0,solid:idx.solid};
+    const ents=idx.files.map(e=>({...e,rar:1,R}));
+    const ci=ents.find(e=>/(^|\/)comicinfo\.xml$/i.test(e.n))||null;
+    return {pages:ents.filter(e=>IMG.test(e.n)&&!/(^|\/)(__MACOSX|\.)/.test(e.n)).sort((a,b)=>coll.compare(a.n,b.n)),ci,rar:R};
+  }
+  return readZipDir(f.id,+f.size);
+}
 async function extractRemote(id,size,e){
+  if(e.rar){
+    const type=MIME[e.n.split('.').pop().toLowerCase()]||(/\.xml$/i.test(e.n)?'text/xml':'image/jpeg');
+    try{return new Blob([await rarExtract((a,b)=>readRange(id,a,b),e.R,e)],{type})}
+    catch(x){if(x.message==='SOLID')throw new SolidRar();throw x}
+  }
   if(e.e)throw new Error('This comic is password-protected.');
   const slack=1024,end=Math.min(size,e.o+30+slack+e.c);
   let buf=await readRange(id,e.o,end);
@@ -460,7 +587,11 @@ async function getFull(f){ // {pages, ci}
   const k='v2|'+f.id+'@'+f.modifiedTime;
   if(dirMem.has(k))return dirMem.get(k);
   let d=await idb.get('dirs',k);
-  if(!d){d=await readZipDir(f.id,+f.size);idb.put('dirs',k,d).catch(()=>{})}
+  if(!d){
+    const isR=/\.cbr$/i.test(f.name);
+    d=await readArchiveDir(f,isR?(n,frac)=>{if(cur?.id===f.id){$('loading').textContent=`Reading the page list of this .cbr (first time only)… ${Math.round(frac*100)}%`;$('loading').classList.remove('hide')}}:null);
+    idb.put('dirs',k,d).catch(()=>{});
+  }
   dirMem.set(k,d);return d;
 }
 async function getDir(f){return (await getFull(f)).pages}
@@ -477,6 +608,7 @@ async function getInfo(f){
     const d=await getFull(f);info={};
     if(d.ci){
       try{
+        if(d.rar?.solid&&!d.ci.store)throw 0;
         const xml=await (await extractRemote(f.id,+f.size,d.ci)).text();
         const doc=new DOMParser().parseFromString(xml,'application/xml');
         const kids=[...(doc.documentElement?.children||[])];
@@ -515,7 +647,7 @@ async function loadShelf(){
   $('shelfMsg').textContent='Looking through your Drive…';$('shelfMsg').classList.remove('hide');
   try{
     if(!store.get('email','')){api(`${API}/about?fields=user(emailAddress)`).then(r=>r.json()).then(j=>store.set('email',j.user.emailAddress)).catch(()=>{})}
-    const q="trashed=false and (mimeType='application/x-cbz' or mimeType='application/vnd.comicbook+zip' or name contains '.cbz' or name contains 'cbz')";
+    const q="trashed=false and (mimeType='application/x-cbz' or mimeType='application/vnd.comicbook+zip' or mimeType='application/x-cbr' or mimeType='application/vnd.comicbook-rar' or name contains '.cbz' or name contains 'cbz' or name contains '.cbr' or name contains 'cbr')";
     let list=[],tok='';
     do{
       const u=new URLSearchParams({q,pageSize:'1000',fields:'nextPageToken,files(id,name,size,parents,modifiedTime,createdTime)',includeItemsFromAllDrives:'true',supportsAllDrives:'true',corpora:'allDrives'});
@@ -523,7 +655,7 @@ async function loadShelf(){
       const j=await (await api(`${API}/files?${u}`)).json();
       list.push(...j.files);tok=j.nextPageToken||'';
     }while(tok);
-    files=list.filter(f=>/\.cbz$/i.test(f.name)&&+f.size>0);
+    files=list.filter(f=>/\.(cbz|cbr)$/i.test(f.name)&&+f.size>0);
     const pids=[...new Set(files.map(f=>f.parents?.[0]).filter(Boolean))].filter(id=>!folders[id]);
     await Promise.all(pids.map(async id=>{try{const j=await (await api(`${API}/files/${id}?fields=name&supportsAllDrives=true`)).json();folders[id]=j.name}catch{folders[id]='Other'}}));
     store.set('lastFiles',files);store.set('folders',folders);
@@ -548,7 +680,7 @@ async function loadCover(f){
   if(!b){
     const d=await getDir(f);if(!d.length)return null;
     getInfo(f).catch(()=>{});
-    const raw=await extractRemote(f.id,+f.size,d[0]);
+    const raw=(await idb.get('pages',pageKey(f.id,0)))||await extractRemote(f.id,+f.size,d[0]);
     const bmp=await createImageBitmap(raw);
     const w=300,h=Math.round(bmp.height*w/bmp.width);
     const c=document.createElement('canvas');c.width=w;c.height=h;c.getContext('2d').drawImage(bmp,0,0,w,h);bmp.close?.();
@@ -566,7 +698,7 @@ function renderShelf(){
   const term=$('search').value.trim().toLowerCase();
   const shown=files.filter(f=>(!sel.value||f.parents?.[0]===sel.value)&&(!term||f.name.toLowerCase().includes(term)));
   const msg=$('shelfMsg');
-  if(!files.length){msg.textContent='No .cbz files found in your Drive yet. Upload some, then tap Refresh.';msg.classList.remove('hide')}
+  if(!files.length){msg.textContent='No .cbz or .cbr files found in your Drive yet. Upload some, then tap Refresh.';msg.classList.remove('hide')}
   else if(!shown.length){msg.textContent='Nothing matches that search.';msg.classList.remove('hide')}
   else msg.classList.add('hide');
   const wrap=$('shelfWrap');wrap.textContent='';
@@ -893,6 +1025,7 @@ function pageUrl(i){
   const fetchPage=async()=>{
     if(s.dl){const b=await idb.get('pages',pageKey(s.id,i));if(b)return b}
     if(!online())throw new Error("this page isn't downloaded and you're offline");
+    if(s.solid)throw new SolidRar();
     return extractRemote(s.id,s.size,s.entries[i]);
   };
   const pr=fetchPage().then(b=>{const u=URL.createObjectURL(b);if(src===s){urls.set(i,u)}pending.delete(i);return u},e=>{pending.delete(i);throw e});
@@ -916,9 +1049,17 @@ async function openComic(f,page){
   updateHeader();
   try{
     if(page==null)await Promise.race([refreshProgress(),new Promise(r=>setTimeout(r,2500))]);
-    const entries=await getDir(f);
+    const full=await getFull(f),entries=full.pages;
     if(!entries.length)throw new Error('No pages were found in this file.');
-    src={id:f.id,size:+f.size,name:f.name,entries,dl:offlineOk||dlJob?.id===f.id,info:null};
+    if(full.rar?.solid&&!(dls[f.id]&&dls[f.id].have>=entries.length)){
+      $('loading').classList.add('hide');
+      const big=+f.size>600e6;
+      const ok=await confirmBox('Download this .cbr first?',big?`This .cbr is a “solid” RAR archive, so its pages can't be streamed one at a time — the whole file (${gbs(+f.size)}) has to be unpacked at once, and at this size the device will likely run out of memory. Converting it to .cbz is the reliable fix.`:`This .cbr is a “solid” RAR archive, so its pages can't be streamed one at a time. The app can download the whole file (${gbs(+f.size)}) once and save all ${entries.length} pages on this device for reading, online or off.`,big?'Try anyway':'Download');
+      if(!ok){toShelf();return}
+      await downloadSolid(f,full);
+      if(cur!==f)return;
+    }
+    src={id:f.id,size:+f.size,name:f.name,entries,dl:offlineOk||dlJob?.id===f.id||!!dls[f.id],info:null,solid:!!full.rar?.solid};
     const s0=src;
     Promise.all([getInfo(f).catch(()=>null),loadMarks()]).then(([info])=>{if(src===s0){s0.info=info;drawTicks();showIssueTitle()}});
     idx=Math.min(Math.max(page??prog[f.id]?.page??0,0),entries.length-1);zoom=1;
@@ -941,6 +1082,7 @@ function closeReader(){
 }
 function toShelf(){closeReader();show('shelfScreen');renderShelf();updateHeader()}
 function spreadAt(i){
+  if(S.guided)return[i];
   if(!S.spread||i===0||isWide(i))return[i];
   if(i+1<total()&&!isWide(i+1))return[i,i+1];
   return[i];
@@ -964,15 +1106,20 @@ async function render(){
   }
   clearTimeout(lt);
   shown=ids;
+  if(S.guided){const list=findPanels(imgs[0]);gp={page:ids[0],list,k:gp.wantLast&&list?list.length-1:0,whole:false,wantLast:false}}
   $('pages').replaceChildren(...imgs);
   $('loading').classList.add('hide');
   layout();$('stage').scrollTo(0,0);
   const last=ids[ids.length-1],n=total();
-  $('count').textContent=ids.length>1?`${ids[0]+1}–${last+1} / ${n}`:`${ids[0]+1} / ${n}`;
+  updateCount();
   $('slider').value=ids[0]+1;
   $('prev').disabled=ids[0]===0;$('next').disabled=last>=n-1;
   markThumb();setProgress(src.id,ids[0],n,last>=n-1);trimCache();autoAhead();showIssueTitle();
   for(let k=1;k<=3;k++)if(last+k<n)pageUrl(last+k).catch(()=>{});
+}
+function updateCount(){
+  const ids=shown,n=total();if(!ids.length)return;const last=ids[ids.length-1];
+  $('count').textContent=(ids.length>1?`${ids[0]+1}–${last+1} / ${n}`:`${ids[0]+1} / ${n}`)+(S.guided&&gp.list&&!gp.whole?` · panel ${gp.k+1}/${gp.list.length}`:'');
 }
 function layout(){
   const st=$('stage'),imgs=[...$('pages').children];
@@ -985,9 +1132,15 @@ function layout(){
   h=Math.max(40,h*zoom);
   imgs.forEach((im,k)=>{im.style.height=h+'px';im.style.width=(h*ds[k].w/ds[k].h)+'px'});
   $('zoomv').textContent=Math.round(zoom*100)+'%';
+  if(S.guided)applyPanel();
 }
 function go(d){
   if(!src)return;
+  if(S.guided&&gp.list&&!gp.whole&&gp.page===shown[0]){
+    if(d>0&&gp.k<gp.list.length-1){gp.k++;applyPanel();updateCount();return}
+    if(d<0&&gp.k>0){gp.k--;applyPanel();updateCount();return}
+  }
+  if(S.guided&&d<0)gp.wantLast=true;
   if(d>0){const n=shown.length?shown[shown.length-1]+1:idx+1;if(n<total()){idx=n;zoom=1;render()}}
   else{let n=idx-1;if(n<0)return;if(S.spread&&n>1&&!isWide(n)&&!isWide(n-1))n--;idx=n;zoom=1;render()}
 }
@@ -1004,13 +1157,15 @@ function markThumb(){
 function applySettings(){
   $('fit').value=S.fit;
   $('wakeBtn').classList.toggle('on',S.wake);$('aheadSel').value=String(S.ahead);
-  $('spread').classList.toggle('on',S.spread);$('rtl').classList.toggle('on',S.rtl);$('thumbBtn').classList.toggle('on',S.thumbs);
+  $('spread').classList.toggle('on',S.spread);$('panelBtn').classList.toggle('on',S.guided);
+  $('stage').classList.toggle('guided',S.guided);$('pages').classList.toggle('guided',S.guided);$('rtl').classList.toggle('on',S.rtl);$('thumbBtn').classList.toggle('on',S.thumbs);
   $('pages').classList.toggle('rtl',S.rtl);$('thumbs').classList.toggle('hide',!S.thumbs);
   $('thumbs').style.direction=S.rtl?'rtl':'ltr';
   document.querySelector('.hint.l').textContent=S.rtl?'›':'‹';document.querySelector('.hint.r').textContent=S.rtl?'‹':'›';
   saveSettings();
 }
-function toggle(k){S[k]=!S[k];applySettings();if(k==='spread'){if(S.spread&&shown.length)idx=shown[0];render()}else if(k==='thumbs'){layout();markThumb()}else layout()}
+function toggle(k){S[k]=!S[k];applySettings();
+  if(k==='guided'){zoom=1;if(S.guided&&shown.length)idx=shown[0];gp={page:-1,list:null,k:0};if(!S.guided)$('pages').style.transform='';render();toast(S.guided?'Panel view on: tap the sides to move panel by panel. Double-tap shows the whole page.':'Panel view off.');return}if(k==='spread'){if(S.spread&&shown.length)idx=shown[0];render()}else if(k==='thumbs'){layout();markThumb()}else layout()}
 function setFit(v){S.fit=v;zoom=1;applySettings();layout()}
 function setZoom(z){zoom=Math.min(5,Math.max(.25,z));layout()}
 async function fullscreen(){
@@ -1066,6 +1221,8 @@ async function startDownload(f,from,to,resumed){
   let entries;
   try{entries=await getDir(f)}catch(e){if(e instanceof NeedAuth){store.set('dljob',{id:f.id,from,to});needAuth()}else toast('Could not start the download: '+e.message);return}
   to=Math.min(to,entries.length);
+  const full=await getFull(f);
+  if(full.rar?.solid){if(src?.id!==f.id)openComic(f);else toast('This .cbr downloads whole when you open it.');return}
   const have=new Set(await idb.keys('pages',pageKey(f.id,0),pageKey(f.id,99999)));
   const todo=[];for(let i=from;i<to;i++)if(!have.has(pageKey(f.id,i)))todo.push(i);
   if(!dls[f.id]){dls[f.id]={name:f.name,total:entries.length,have:have.size,t:Date.now()};await idb.put('dl',f.id,dls[f.id]).catch(()=>{})}
@@ -1096,6 +1253,28 @@ async function startDownload(f,from,to,resumed){
   else toast(`“${niceTitle(f.name)}” pages are saved for offline reading.`);
   updateDlUi();renderShelfIfVisible();
 }
+async function downloadSolid(f,full){
+  const n=full.pages.length,size=+f.size,buf=new Uint8Array(size),step=8e6;
+  $('loading').classList.remove('hide');
+  try{
+    try{await navigator.storage.persist?.()}catch{}
+    for(let a=0;a<size;a+=step){
+      if(cur!==f)return;
+      buf.set(new Uint8Array(await readRange(f.id,a,Math.min(size,a+step))),a);
+      $('loading').textContent=`Downloading “${niceTitle(f.name)}”… ${Math.floor(Math.min(size,a+step)/size*100)}%`;
+    }
+    $('loading').textContent='Unpacking pages…';
+    const map=await rarExtractWhole(buf.buffer);
+    let have=0;
+    for(let i=0;i<n;i++){const e=full.pages[i],d=map.get(e.n);if(!d)continue;await idb.put('pages',pageKey(f.id,i),new Blob([d],{type:MIME[e.n.split('.').pop().toLowerCase()]||'image/jpeg'}));have++}
+    dls[f.id]={name:f.name,total:n,have,t:Date.now()};await idb.put('dl',f.id,dls[f.id]).catch(()=>{});
+    toast(`“${niceTitle(f.name)}” is saved on this device.`);
+  }catch(e){
+    if(e instanceof NeedAuth){store.set('resume',{id:f.id,page:0});needAuth();throw e}
+    const mem=/memory|allocation|RangeError/i.test(e?.message||e?.name||'');
+    throw new Error(mem?'the device ran out of memory unpacking this .cbr. Converting it to .cbz will fix this.':(e.message||String(e)));
+  }
+}
 async function removeDownload(f){
   if(dlJob?.id===f.id)return;
   $('dlDlg').classList.add('hide');
@@ -1106,9 +1285,9 @@ async function removeDownload(f){
   if(src?.id===f.id){src.dl=false;ahead.gen++;ahead.have=new Set()}
   toast('Download removed from this device.');updateDlUi();renderShelfIfVisible();
 }
-function confirmBox(title,text){
+function confirmBox(title,text,yes){
   return new Promise(res=>{
-    $('cfmT').textContent=title;$('cfmText').textContent=text;$('cfm').classList.remove('hide');$('cfmNo').focus();
+    $('cfmT').textContent=title;$('cfmText').textContent=text;$('cfmYes').textContent=yes||'Remove';$('cfm').classList.remove('hide');$('cfmNo').focus();
     const done=v=>{$('cfm').classList.add('hide');$('cfmYes').onclick=$('cfmNo').onclick=null;res(v)};
     $('cfmYes').onclick=()=>done(true);$('cfmNo').onclick=()=>done(false);
   });
@@ -1157,6 +1336,63 @@ async function runAhead(my){
   ahead.busy=false;
 }
 
+/* ---------------- Guided panel view ----------------
+   Finds panels by looking for the plain gutters (white or black) between them, cutting the page
+   into rows, then each row into panels, and so on. Pages it can't split cleanly are shown whole. */
+let gp={page:-1,list:null,k:0,whole:false,wantLast:false};
+function findPanels(img){
+  try{
+    const nw=img.naturalWidth,nh=img.naturalHeight;if(!nw||!nh)return null;
+    const W=Math.min(360,nw),H=Math.round(nh*W/nw);
+    const c=document.createElement('canvas');c.width=W;c.height=H;const x=c.getContext('2d',{willReadFrequently:true});x.drawImage(img,0,0,W,H);
+    const d=x.getImageData(0,0,W,H).data,g=new Uint8Array(W*H);
+    for(let i=0,j=0;i<d.length;i+=4,j++)g[j]=(d[i]*3+d[i+1]*6+d[i+2])/10;
+    const edge=[];for(let i=0;i<W;i++){edge.push(g[i],g[(H-1)*W+i])}for(let j=0;j<H;j++){edge.push(g[j*W],g[j*W+W-1])}
+    edge.sort((a,b)=>a-b);const bg=edge[edge.length>>1];
+    if(bg>70&&bg<185)return null; // no clear gutter colour: show the page whole
+    const bgm=new Uint8Array(W*H);for(let i=0;i<g.length;i++)bgm[i]=Math.abs(g[i]-bg)<38?1:0;
+    const minGap=Math.max(2,Math.round(W*0.008)),minSeg=0.04,out=[];
+    const segs=(a,b,frac,len)=>{ // content runs split by gutter runs
+      const r=[];let s=-1,gap=0;
+      for(let i=a;i<b;i++){const isG=frac(i)>=0.985;
+        if(!isG){if(s<0)s=i;gap=0}else if(s>=0){gap++;if(gap>=minGap){r.push([s,i-gap+1]);s=-1;gap=0}}}
+      if(s>=0)r.push([s,b-gap]);
+      return r.filter(([p,q])=>q-p>=len*minSeg);
+    };
+    const rowF=(x0,x1)=>y=>{let n=0;for(let i=x0;i<x1;i++)n+=bgm[y*W+i];return n/(x1-x0)};
+    const colF=(y0,y1)=>xx=>{let n=0;for(let j=y0;j<y1;j++)n+=bgm[j*W+xx];return n/(y1-y0)};
+    const cut=(x0,y0,x1,y1,rows,depth)=>{
+      if(depth>6){out.push([x0,y0,x1,y1]);return}
+      const a=rows?segs(y0,y1,rowF(x0,x1),H):segs(x0,x1,colF(y0,y1),W);
+      if(a.length>1){
+        const parts=rows?a:(S.rtl?a.slice().reverse():a);
+        for(const [p,q] of parts)rows?cut(x0,p,x1,q,false,depth+1):cut(p,y0,q,y1,true,depth+1);return;
+      }
+      const b=rows?segs(x0,x1,colF(y0,y1),W):segs(y0,y1,rowF(x0,x1),H);
+      if(b.length>1){
+        const parts=rows?(S.rtl?b.slice().reverse():b):b;
+        for(const [p,q] of parts)rows?cut(p,y0,q,y1,true,depth+1):cut(x0,p,x1,q,false,depth+1);return;
+      }
+      const ys=a.length?a[0]:[y0,y1],xs=b.length?b[0]:[x0,x1];
+      out.push(rows?[xs[0],ys[0],xs[1],ys[1]]:[ys[0],xs[0],ys[1],xs[1]]);
+    };
+    cut(0,0,W,H,true,0);
+    const list=out.map(([a,b,c2,d2])=>({x:a/W,y:b/H,w:(c2-a)/W,h:(d2-b)/H})).filter(r=>r.w*r.h>=0.012);
+    if(list.length<2||list.length>24||list.some(r=>r.w*r.h>0.8))return null;
+    return list;
+  }catch{return null}
+}
+function applyPanel(){
+  const pg=$('pages'),img=pg.firstElementChild,st=$('stage');
+  if(!S.guided||!img||!gp.list||gp.whole||gp.page!==shown[0]){pg.style.transform='';return}
+  const r=gp.list[gp.k],pad=0.012;
+  const rel=img.offsetParent===pg,iw=img.offsetWidth,ih=img.offsetHeight,ix=img.offsetLeft-(rel?0:pg.offsetLeft),iy=img.offsetTop-(rel?0:pg.offsetTop);
+  const px=ix+Math.max(0,r.x-pad)*iw,py=iy+Math.max(0,r.y-pad)*ih,pw=Math.min(1,r.w+2*pad)*iw,ph=Math.min(1,r.h+2*pad)*ih;
+  const W=st.clientWidth,H=st.clientHeight,s=Math.max(1,Math.min(4,Math.min(W/pw,H/ph)*0.97));
+  const tx=W/2-pg.offsetLeft-s*(px+pw/2),ty=H/2-pg.offsetTop-s*(py+ph/2);
+  st.scrollTo(0,0);pg.style.transform=`translate(${tx}px,${ty}px) scale(${s})`;
+}
+
 /* ---------------- Feature 4: double-tap and pinch zoom ---------------- */
 function zoomAt(z,x,y){
   const st=$('stage'),pg=$('pages');
@@ -1198,7 +1434,7 @@ $('slider').onchange=e=>goTo(+e.target.value-1);
 $('fit').onchange=e=>setFit(e.target.value);
 $('zin').onclick=()=>setZoom(zoom*1.2);$('zout').onclick=()=>setZoom(zoom/1.2);
 $('spread').onclick=()=>toggle('spread');$('rtl').onclick=()=>toggle('rtl');
-$('thumbBtn').onclick=()=>toggle('thumbs');$('fsBtn').onclick=fullscreen;
+$('thumbBtn').onclick=()=>toggle('thumbs');$('panelBtn').onclick=()=>toggle('guided');$('fsBtn').onclick=fullscreen;
 /* Gestures: side tap = turn page; double-tap middle = zoom in/out at that spot;
    pinch = zoom the page; drag = move around; horizontal swipe (when not zoomed wider than the screen) = turn page. */
 const stage=$('stage');
@@ -1210,6 +1446,7 @@ stage.addEventListener('pointerdown',e=>{
   if(ptrs.size===2){
     const [a,b]=[...ptrs.values()];
     pinch={d:Math.hypot(a.x-b.x,a.y-b.y)||1,z:zoom};if(gest)gest.pinched=true;
+    if(S.guided&&gp.list&&!gp.whole){gp.whole=true;applyPanel();updateCount()}
   }
 });
 stage.addEventListener('pointermove',e=>{
@@ -1220,7 +1457,7 @@ stage.addEventListener('pointermove',e=>{
     if(!raf)raf=requestAnimationFrame(()=>{raf=0;zoomAt(z,mx,my)});
     return;
   }
-  if(gest&&gest.type!=='mouse'&&ptrs.size===1){ // drag to move around
+  if(gest&&gest.type!=='mouse'&&ptrs.size===1&&!(S.guided&&gp.list&&!gp.whole)){ // drag to move around
     stage.scrollLeft-=e.clientX-gest.lx;stage.scrollTop-=e.clientY-gest.ly;gest.lx=e.clientX;gest.ly=e.clientY;
   }
 });
@@ -1239,7 +1476,8 @@ const endPtr=e=>{
   if(fx>.3&&fx<.7){ // middle: double-tap zoom
     if(now-lastTap.t<350&&Math.hypot(e.clientX-lastTap.x,e.clientY-lastTap.y)<40){
       lastTap.t=0;
-      if(zoom>1.05)setZoom(1);else zoomAt(2.5,e.clientX,e.clientY);
+      if(S.guided&&gp.list){gp.whole=!gp.whole;applyPanel();updateCount()}
+      else if(zoom>1.05)setZoom(1);else zoomAt(2.5,e.clientX,e.clientY);
     }else lastTap={t:now,x:e.clientX,y:e.clientY};
     return;
   }
@@ -1254,6 +1492,7 @@ addEventListener('keydown',e=>{
   if(!$('gridView').classList.contains('hide')){if(e.key==='Escape'||/^[gG]$/.test(e.key))closeGrid();return}
   if(document.querySelector('.modal:not(.hide)'))return;
   if(/^[gG]$/.test(e.key)){openGrid();return}
+  if(/^[vV]$/.test(e.key)){toggle('guided');return}
   if(/^[iI]$/.test(e.key)){openIssues();return}
   const k=e.key,fwd=S.rtl?'ArrowLeft':'ArrowRight',back=S.rtl?'ArrowRight':'ArrowLeft';
   const atBottom=stage.scrollTop+stage.clientHeight>=stage.scrollHeight-4,atTop=stage.scrollTop<=2;
