@@ -135,6 +135,7 @@ body.idle #stage:hover .hint{opacity:0}
 #thumbs button.cur{background:var(--acc);border-color:var(--acc);color:#fff}
 #bar{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:8px 12px;padding-bottom:max(8px,env(safe-area-inset-bottom));background:#0b0c10;border-top:1px solid var(--line)}
 #bar .grp{display:flex;gap:6px;align-items:center}
+#bar button{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}
 #sw{flex:1 1 200px;position:relative;display:flex;align-items:center}
 #slider{flex:1;accent-color:var(--acc);height:40px;padding:0;border:0;background:none}
 #ticks{position:absolute;left:9px;right:9px;top:6px;height:8px;pointer-events:none}
@@ -176,8 +177,7 @@ body.fs #bar{bottom:0}body.fs #thumbs{bottom:57px}
       <div class="grp">
         <button id="spread" title="Two-page spread (D)">Spread</button>
         <button id="rtl" title="Right-to-left / manga (M)">Manga</button>
-        <button id="thumbBtn" title="Page list (T)">Pages</button>
-        <button id="gridBtn" title="Page grid (G)">Grid</button>
+        <button id="thumbBtn" title="Page list (T) · hold for the page grid (G)">Pages</button>
         <button id="panelBtn" title="Guided panel view (V)">Panels</button>
         <button id="issBtn" title="Issues (I)">Issues</button>
         <button id="infoBtn" title="Details" aria-label="Details">ⓘ</button>
@@ -1411,7 +1411,13 @@ $('mFin').onclick=()=>markRead(menuF,true);$('mUnread').onclick=()=>markRead(men
 $('mClose').onclick=()=>$('menuDlg').classList.add('hide');
 $('mInfo').onclick=()=>{$('menuDlg').classList.add('hide');showInfo(menuF)};
 $('infoBtn').onclick=()=>{if(cur)showInfo(cur)};$('infoClose').onclick=()=>$('infoDlg').classList.add('hide');
-$('gridBtn').onclick=openGrid;$('gridClose').onclick=closeGrid;$('gridJump').onchange=e=>{const el=$('gridBody').querySelector(`[data-sec="${e.target.value}"]`);el?.scrollIntoView();e.target.value=''};
+{ // Pages: tap = page-number strip, hold (or right-click) = page grid
+  const b=$('thumbBtn');let t=null,held=false;
+  b.addEventListener('pointerdown',e=>{if(e.pointerType==='mouse'&&e.button!==0)return;held=false;clearTimeout(t);t=setTimeout(()=>{held=true;navigator.vibrate?.(15);openGrid()},500)});
+  for(const ev of ['pointerup','pointercancel','pointerleave'])b.addEventListener(ev,()=>clearTimeout(t));
+  b.addEventListener('contextmenu',e=>{e.preventDefault();clearTimeout(t);if(!held)openGrid();held=true});
+  b.addEventListener('click',e=>{if(held){held=false;e.stopImmediatePropagation();e.preventDefault()}},true);
+}$('gridClose').onclick=closeGrid;$('gridJump').onchange=e=>{const el=$('gridBody').querySelector(`[data-sec="${e.target.value}"]`);el?.scrollIntoView();e.target.value=''};
 $('issBtn').onclick=openIssues;$('issClose').onclick=()=>$('issDlg').classList.add('hide');$('issAdd').onclick=addMarkerHere;
 $('mRemove').onclick=()=>{$('menuDlg').classList.add('hide');removeDownload(menuF)};
 $('wakeBtn').onclick=()=>{S.wake=!S.wake;applySettings();if(S.wake)keepAwake();else releaseAwake();toast(S.wake?'Screen will stay on while you read.':'Screen can dim normally.')};
