@@ -86,12 +86,28 @@ main{flex:1;position:relative;display:flex;flex-direction:column;min-height:0}
 .card .p{font-size:13px;color:var(--dim)}
 .card .pb{height:4px;border-radius:2px;background:var(--line);margin-top:6px;overflow:hidden}
 .card .pb i{display:block;height:100%;background:var(--acc)}
+.card{position:relative;-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}
+.card *,.card .cv img{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none;-webkit-user-drag:none}
+.card .cv img{pointer-events:none}
+.card .cv{touch-action:manipulation}
+.card .more{position:absolute;top:6px;right:6px;z-index:2;min-height:32px;width:32px;padding:0;border-radius:50%;background:#000b;border:1px solid #fff3;font-size:18px;line-height:1;color:#fff}
+.card .done{position:absolute;left:6px;top:6px;z-index:1;background:#2fae5b;color:#fff;font:600 12px/1 Inter,sans-serif;padding:5px 8px;border-radius:12px;box-shadow:0 2px 8px #0008;pointer-events:none}
+.card.fin .pb i{background:#2fae5b}
+#sortSel{min-height:44px}
+.fold.tog{cursor:pointer;display:flex;justify-content:space-between;align-items:center;width:100%;background:none;border:0;border-bottom:1px solid var(--line);border-radius:0;min-height:0;padding:0 0 8px;text-align:left}
+.fold.tog:hover{color:var(--ink)}
 </style>
   <section id="shelfScreen" class="screen hide">
     <div class="wrap">
       <div class="bar1">
         <h2>Your comics</h2>
         <select id="folderSel" aria-label="Folder"><option value="">All folders</option></select>
+        <select id="sortSel" aria-label="Sort">
+          <option value="name">Sort: Name</option>
+          <option value="read">Sort: Recently read</option>
+          <option value="added">Sort: Recently added</option>
+          <option value="size">Sort: Size</option>
+        </select>
         <input id="search" type="search" placeholder="Search titles" aria-label="Search titles">
       </div>
       <div id="shelfMsg">Looking through your Drive…</div>
@@ -156,6 +172,7 @@ body.fs #bar{bottom:0}body.fs #thumbs{bottom:57px}
         <button id="rtl" title="Right-to-left / manga (M)">Manga</button>
         <button id="thumbBtn" title="Page list (T)">Pages</button>
         <button id="fsBtn" title="Full screen (F)">Full screen</button>
+        <button id="wakeBtn" title="Keep the screen on while reading">Stay awake</button>
         <button id="dlBtn" title="Save pages for offline reading">Download</button>
       </div>
     </div>
@@ -192,7 +209,21 @@ body.fs #bar{bottom:0}body.fs #thumbs{bottom:57px}
         <button id="dlRemove">Remove download from this device</button>
         <button id="dlClose">Close</button>
       </div>
+      <label class="small" style="display:flex;gap:10px;align-items:center;justify-content:space-between;color:var(--ink)">Auto-save ahead while reading
+        <select id="aheadSel"><option value="0">Off</option><option value="25">25 pages</option><option value="50">50 pages</option><option value="100">100 pages</option></select></label>
       <p class="small">If you don't open this app for about a week, Safari may clear downloads to save space. Your comics in Google Drive are never affected.</p>
+    </div>
+  </div>
+  <div id="menuDlg" class="modal hide" role="dialog" aria-labelledby="menuT">
+    <div class="box">
+      <h2 id="menuT"></h2>
+      <p id="menuText"></p>
+      <div class="col">
+        <button id="mFin" class="big">Mark finished</button>
+        <button id="mUnread">Mark unread</button>
+        <button id="mRemove">Remove download from this device</button>
+        <button id="mClose">Close</button>
+      </div>
     </div>
   </div>
   <div id="cfm" class="modal hide" role="dialog" aria-labelledby="cfmT">
@@ -223,7 +254,7 @@ const store={
   set(k,v){try{localStorage.setItem('cdr:'+k,JSON.stringify(v))}catch{}},
   del(k){try{localStorage.removeItem('cdr:'+k)}catch{}}
 };
-const S=Object.assign({fit:'page',spread:false,rtl:false,thumbs:false},store.get('settings',{}));
+const S=Object.assign({fit:'page',spread:false,rtl:false,thumbs:false,wake:true,ahead:50,sort:'name',finOpen:true},store.get('settings',{}));
 const saveSettings=()=>store.set('settings',S);
 function toast(m,ms=4000){const t=$('toast');t.textContent=m;t.classList.remove('hide');clearTimeout(toast.t);toast.t=setTimeout(()=>t.classList.add('hide'),ms)}
 function show(id){for(const s of ['welcome','shelfScreen','reader'])$(s).classList.toggle('hide',s!==id)}
@@ -385,7 +416,7 @@ async function loadShelf(){
     const q="trashed=false and (mimeType='application/x-cbz' or mimeType='application/vnd.comicbook+zip' or name contains '.cbz' or name contains 'cbz')";
     let list=[],tok='';
     do{
-      const u=new URLSearchParams({q,pageSize:'1000',fields:'nextPageToken,files(id,name,size,parents,modifiedTime)',includeItemsFromAllDrives:'true',supportsAllDrives:'true',corpora:'allDrives'});
+      const u=new URLSearchParams({q,pageSize:'1000',fields:'nextPageToken,files(id,name,size,parents,modifiedTime,createdTime)',includeItemsFromAllDrives:'true',supportsAllDrives:'true',corpora:'allDrives'});
       if(tok)u.set('pageToken',tok);
       const j=await (await api(`${API}/files?${u}`)).json();
       list.push(...j.files);tok=j.nextPageToken||'';
@@ -406,7 +437,7 @@ async function pumpCovers(){
   while(coverBusy<2&&coverQ.length){
     const el=coverQ.shift(),f=files.find(x=>x.id===el.dataset.id);if(!f)continue;
     coverBusy++;
-    loadCover(f).then(url=>{if(url){const im=document.createElement('img');im.alt='';im.src=url;el.replaceChildren(im)}}).catch(()=>{}).finally(()=>{coverBusy--;pumpCovers()});
+    loadCover(f).then(url=>{if(url){const im=document.createElement('img');im.alt='';im.draggable=false;im.src=url;el.replaceChildren(im)}}).catch(()=>{}).finally(()=>{coverBusy--;pumpCovers()});
   }
 }
 async function loadCover(f){
@@ -437,33 +468,81 @@ function renderShelf(){
   const wrap=$('shelfWrap');wrap.textContent='';
   const groups=new Map();
   for(const f of shown){const g=f.parents?.[0]||'';if(!groups.has(g))groups.set(g,[]);groups.get(g).push(f)}
-  const reading=shown.filter(f=>prog[f.id]&&prog[f.id].page>0&&prog[f.id].page<(prog[f.id].total||1e9)-1).sort((a,b)=>prog[b.id].t-prog[a.id].t).slice(0,6);
-  const section=(label,list)=>{
+  const fin=shown.filter(f=>isFinished(f.id));
+  for(const [g,list] of groups){const l=list.filter(f=>!isFinished(f.id));if(l.length)groups.set(g,l);else groups.delete(g)}
+  const reading=shown.filter(f=>!isFinished(f.id)&&prog[f.id]&&prog[f.id].page>0).sort((a,b)=>prog[b.id].t-prog[a.id].t).slice(0,6);
+  const section=(label,list,keepOrder)=>{
     if(!list.length)return;
     const h=document.createElement('div');h.className='fold';h.textContent=label;wrap.append(h);
     const g=document.createElement('div');g.className='shelf';
-    for(const f of list.sort((a,b)=>label==='Continue reading'?0:coll.compare(a.name,b.name)))g.append(card(f));
+    for(const f of keepOrder?list:sortList(list))g.append(card(f));
     wrap.append(g);
   };
-  if(!term)section('Continue reading',reading);
+  if(!term)section('Continue reading',reading,true);
   for(const [gid,list] of [...groups].sort((a,b)=>coll.compare(folders[a[0]]||'',folders[b[0]]||'')))section(folders[gid]||'Other',list);
+  if(fin.length){
+    const h=document.createElement('button');h.className='fold tog';h.setAttribute('aria-expanded',S.finOpen);
+    h.innerHTML='<span></span><span></span>';h.children[0].textContent=`Finished (${fin.length})`;h.children[1].textContent=S.finOpen?'Hide ▴':'Show ▾';
+    h.onclick=()=>{S.finOpen=!S.finOpen;saveSettings();renderShelf()};wrap.append(h);
+    if(S.finOpen){const g=document.createElement('div');g.className='shelf';for(const f of fin.sort((a,b)=>(prog[b.id].t||0)-(prog[a.id].t||0)))g.append(card(f));wrap.append(g)}
+  }
+}
+function isFinished(id){const p=prog[id];if(!p)return false;if(typeof p.f==='boolean')return p.f;return !!(p.total&&p.page>=p.total-1)}
+function sortList(list){
+  const by={
+    name:(a,b)=>coll.compare(a.name,b.name),
+    read:(a,b)=>((prog[b.id]?.t||0)-(prog[a.id]?.t||0))||coll.compare(a.name,b.name),
+    added:(a,b)=>(Date.parse(b.createdTime||b.modifiedTime)||0)-(Date.parse(a.createdTime||a.modifiedTime)||0)||coll.compare(a.name,b.name),
+    size:(a,b)=>(+b.size-+a.size)||coll.compare(a.name,b.name)
+  };
+  return list.sort(by[S.sort]||by.name);
 }
 function card(f){
   const c=document.createElement('div');c.className='card';
   const cv=document.createElement('button');cv.className='cv';cv.dataset.id=f.id;cv.setAttribute('aria-label','Read '+niceTitle(f.name));
   const ph=document.createElement('span');ph.textContent=niceTitle(f.name);cv.append(ph);
-  cv.onclick=()=>openComic(f);io.observe(cv);
+  let lp=null,lpFired=false;
+  cv.onclick=e=>{if(lpFired){lpFired=false;e.preventDefault();return}openComic(f)};io.observe(cv);
+  cv.addEventListener('pointerdown',e=>{if(e.pointerType==='mouse'&&e.button!==0)return;lpFired=false;const x=e.clientX,y=e.clientY;clearTimeout(lp);lp=setTimeout(()=>{lpFired=true;navigator.vibrate?.(15);openMenu(f)},550);cv._lp={x,y}});
+  cv.addEventListener('pointermove',e=>{if(cv._lp&&Math.hypot(e.clientX-cv._lp.x,e.clientY-cv._lp.y)>10)clearTimeout(lp)});
+  for(const ev of ['pointerup','pointercancel','pointerleave'])cv.addEventListener(ev,()=>clearTimeout(lp));
+  cv.addEventListener('contextmenu',e=>{e.preventDefault();clearTimeout(lp);if(!lpFired)openMenu(f);lpFired=true});
+  const more=document.createElement('button');more.className='more';more.textContent='⋯';more.setAttribute('aria-label','Options for '+niceTitle(f.name));
+  more.onclick=e=>{e.stopPropagation();openMenu(f)};
   const t=document.createElement('div');t.className='t';t.textContent=niceTitle(f.name);
   const p=document.createElement('div');p.className='p';
   const pr=prog[f.id],gb=+f.size/1e9;
   const sz=gb>=1?gb.toFixed(1)+' GB':Math.round(+f.size/1e6)+' MB';
-  p.textContent=pr&&pr.total?(pr.page>=pr.total-1?`Finished · ${sz}`:`Page ${pr.page+1} of ${pr.total} · ${sz}`):sz;
+  const fin=isFinished(f.id);
+  p.textContent=fin?`Finished · ${sz}`:pr&&pr.total&&pr.page>0?`Page ${pr.page+1} of ${pr.total} · ${sz}`:sz;
+  if(fin){c.classList.add('fin');const d=document.createElement('span');d.className='done';d.textContent='✓ Read';c.append(d)}
   const st=dlLabel(f.id);
   if(st){const b=document.createElement('div');b.className='dlb';b.dataset.dl=f.id;b.textContent=st;c.append(b)}
   if(!online()&&!dls[f.id])c.classList.add('off');
   const pb=document.createElement('div');pb.className='pb';const i=document.createElement('i');
-  i.style.width=pr&&pr.total>1?Math.round(pr.page/(pr.total-1)*100)+'%':'0';pb.append(i);
-  c.prepend(cv,t,p,pb);return c;
+  i.style.width=fin?'100%':pr&&pr.total>1?Math.round(pr.page/(pr.total-1)*100)+'%':'0';pb.append(i);
+  c.prepend(cv,t,p,pb);c.append(more);return c;
+}
+/* ---------------- Card menu: mark finished / unread ---------------- */
+let menuF=null;
+function openMenu(f){
+  menuF=f;const fin=isFinished(f.id),pr=prog[f.id];
+  $('menuT').textContent=niceTitle(f.name);
+  $('menuText').textContent=fin?'You\'ve finished this one.':pr&&pr.page>0?`You're on page ${pr.page+1} of ${pr.total}.`:'Not started yet.';
+  $('mFin').classList.toggle('hide',fin);
+  $('mUnread').classList.toggle('hide',!fin&&!(pr&&pr.page>0));
+  $('mUnread').textContent=fin?'Mark unread':'Mark unread (start over)';
+  $('mRemove').classList.toggle('hide',!dls[f.id]||dlJob?.id===f.id);
+  $('menuDlg').classList.remove('hide');$('mClose').focus();
+}
+async function markRead(f,done){
+  $('menuDlg').classList.add('hide');
+  let n=prog[f.id]?.total;
+  if(!n){try{n=(await getDir(f)).length}catch{n=0}}
+  prog[f.id]={page:done?Math.max(0,n-1):0,total:n,t:Date.now(),f:done};store.set('prog',prog);
+  progDirty=true;clearTimeout(progTimer);progTimer=setTimeout(saveProgress,500);
+  toast(done?`“${niceTitle(f.name)}” marked finished.`:`“${niceTitle(f.name)}” marked unread.`);
+  renderShelfIfVisible();
 }
 
 /* ---------------- Reading position, kept in a private app folder in Drive ---------------- */
@@ -492,8 +571,10 @@ async function refreshProgress(){
   }catch{}
 }
 function merge(remote){for(const [k,v] of Object.entries(remote||{}))if(!prog[k]||(v.t||0)>(prog[k].t||0))prog[k]=v;store.set('prog',prog)}
-function setProgress(id,page,total){
-  prog[id]={page,total,t:Date.now()};store.set('prog',prog);
+function setProgress(id,page,total,reachedEnd){
+  const was=isFinished(id)&&prog[id]?.f!==false;
+  prog[id]={page,total,t:Date.now(),f:was||!!reachedEnd};store.set('prog',prog);
+  if(reachedEnd&&!was)toast('Finished! This one moves to your Finished shelf.');
   progDirty=true;clearTimeout(progTimer);progTimer=setTimeout(saveProgress,1500);
 }
 async function saveProgress(){
@@ -558,7 +639,8 @@ async function openComic(f,page){
     idx=Math.min(Math.max(page??prog[f.id]?.page??0,0),entries.length-1);zoom=1;
     updateDlBtn();
     $('slider').max=entries.length;
-    buildThumbs();applySettings();render();
+    ahead.have=new Set(await idb.keys('pages',pageKey(f.id,0),pageKey(f.id,99999)));ahead.id=f.id;ahead.warned=false;
+    buildThumbs();applySettings();render();keepAwake();
   }catch(e){
     if(e instanceof NeedAuth){store.set('resume',{id:f.id,page:page??0});needAuth();return}
     $('loading').textContent='Could not open this comic: '+e.message;
@@ -566,7 +648,7 @@ async function openComic(f,page){
 }
 function closeReader(){
   if(src)saveProgress();
-  src=null;cur=null;shown=[];rTok++;resetCaches();
+  src=null;cur=null;shown=[];rTok++;resetCaches();ahead.gen++;ahead.id=null;releaseAwake();
   $('pages').replaceChildren();$('thumbs').textContent='';
   $('title').textContent='';document.title='Comic Drive Reader';
   if(document.fullscreenElement)document.exitFullscreen().catch(()=>{});
@@ -603,7 +685,7 @@ async function render(){
   $('count').textContent=ids.length>1?`${ids[0]+1}–${last+1} / ${n}`:`${ids[0]+1} / ${n}`;
   $('slider').value=ids[0]+1;
   $('prev').disabled=ids[0]===0;$('next').disabled=last>=n-1;
-  markThumb();setProgress(src.id,ids[0],n);trimCache();
+  markThumb();setProgress(src.id,ids[0],n,last>=n-1);trimCache();autoAhead();
   for(let k=1;k<=3;k++)if(last+k<n)pageUrl(last+k).catch(()=>{});
 }
 function layout(){
@@ -635,6 +717,7 @@ function markThumb(){
 }
 function applySettings(){
   $('fit').value=S.fit;
+  $('wakeBtn').classList.toggle('on',S.wake);$('aheadSel').value=String(S.ahead);
   $('spread').classList.toggle('on',S.spread);$('rtl').classList.toggle('on',S.rtl);$('thumbBtn').classList.toggle('on',S.thumbs);
   $('pages').classList.toggle('rtl',S.rtl);$('thumbs').classList.toggle('hide',!S.thumbs);
   $('thumbs').style.direction=S.rtl?'rtl':'ltr';
@@ -718,7 +801,8 @@ async function startDownload(f,from,to,resumed){
   };
   await Promise.all([worker(),worker()]);
   dls[f.id].have=await countHave(f.id);await idb.put('dl',f.id,dls[f.id]).catch(()=>{});
-  const stopped=dlJob.stop;dlJob=null;
+  if(ahead.id===f.id)ahead.have=new Set(await idb.keys('pages',pageKey(f.id,0),pageKey(f.id,99999)));
+  const stopped=dlJob.stop;dlJob=null;if(src?.id===f.id)autoAhead();
   if(err instanceof NeedAuth){needAuth();updateDlUi();return}   // dljob stays saved; it resumes after reconnecting
   store.del('dljob');
   if(err){const full=err?.name==='QuotaExceededError'||/quota/i.test(err?.message||'');toast(full?'This device is out of space for downloads. Remove a download to make room.':'Download stopped: '+(err.message||err),7000)}
@@ -733,7 +817,7 @@ async function removeDownload(f){
   if(!ok)return;
   await idb.delRange('pages',pageKey(f.id,0),pageKey(f.id,99999));
   await idb.del('dl',f.id);delete dls[f.id];
-  if(src?.id===f.id)src.dl=false;
+  if(src?.id===f.id){src.dl=false;ahead.gen++;ahead.have=new Set()}
   toast('Download removed from this device.');updateDlUi();renderShelfIfVisible();
 }
 function confirmBox(title,text){
@@ -744,6 +828,48 @@ function confirmBox(title,text){
   });
 }
 function renderShelfIfVisible(){if(!$('shelfScreen').classList.contains('hide'))renderShelf()}
+
+/* ---------------- Keep the screen awake while a comic is open ---------------- */
+let wakeLock=null;
+async function keepAwake(){
+  if(!S.wake||!src||document.hidden||wakeLock||!('wakeLock' in navigator))return;
+  try{wakeLock=await navigator.wakeLock.request('screen');wakeLock.addEventListener('release',()=>{wakeLock=null})}catch{wakeLock=null}
+}
+function releaseAwake(){if(wakeLock){wakeLock.release().catch(()=>{});wakeLock=null}}
+
+/* ---------------- Auto-save the next pages while reading ---------------- */
+const ahead={gen:0,id:null,have:new Set(),busy:false,warned:false};
+function autoAhead(){
+  if(!src||!S.ahead||document.hidden)return;
+  const my=++ahead.gen;
+  setTimeout(()=>runAhead(my),1200); // let the page you're on (and the 3 preloads) go first
+}
+async function runAhead(my){
+  if(ahead.busy){setTimeout(()=>{if(my===ahead.gen)runAhead(my)},800);return}
+  const s=src;if(!s||ahead.id!==s.id)return;
+  ahead.busy=true;
+  try{
+    const f=cur,start=idx,end=Math.min(total(),idx+S.ahead);
+    for(let i=start;i<end;i++){
+      if(my!==ahead.gen||src!==s||document.hidden||!online()||!tokenOk())break;
+      if(dlJob)break; // a manual download is running; it covers this
+      const k=pageKey(s.id,i);if(ahead.have.has(k))continue;
+      let b;
+      if(urls.has(i)||pending.has(i)){const u=await pageUrl(i);b=await (await fetch(u)).blob()} // already on screen or preloading: reuse it
+      else b=await extractRemote(s.id,s.size,s.entries[i]);
+      if(src!==s)break;
+      await idb.put('pages',k,b);ahead.have.add(k);
+      if(!dls[s.id]){dls[s.id]={name:s.name,total:s.entries.length,have:0,t:Date.now()};s.dl=true}
+      dls[s.id].have=ahead.have.size;
+      if(ahead.have.size%5===0){idb.put('dl',s.id,dls[s.id]).catch(()=>{});updateDlUi()}
+    }
+    if(dls[s.id]){idb.put('dl',s.id,dls[s.id]).catch(()=>{});updateDlUi()}
+  }catch(e){
+    const full=e?.name==='QuotaExceededError'||/quota/i.test(e?.message||'');
+    if(full&&!ahead.warned){ahead.warned=true;toast('This device is out of space, so auto-save ahead has paused. Remove a download to make room.',7000)}
+  }
+  ahead.busy=false;
+}
 
 /* ---------------- Feature 4: double-tap and pinch zoom ---------------- */
 function zoomAt(z,x,y){
@@ -758,6 +884,12 @@ function zoomAt(z,x,y){
 $('signInBtn').onclick=()=>signIn();$('reauthBtn').onclick=()=>signIn();$('outBtn').onclick=signOut;
 $('shelfBtn').onclick=toShelf;$('refreshBtn').onclick=()=>{if(!tokenOk())return needAuth();loadShelf()};
 $('search').oninput=renderShelf;$('folderSel').onchange=renderShelf;
+$('sortSel').value=S.sort;$('sortSel').onchange=e=>{S.sort=e.target.value;saveSettings();renderShelf()};
+$('mFin').onclick=()=>markRead(menuF,true);$('mUnread').onclick=()=>markRead(menuF,false);
+$('mClose').onclick=()=>$('menuDlg').classList.add('hide');
+$('mRemove').onclick=()=>{$('menuDlg').classList.add('hide');removeDownload(menuF)};
+$('wakeBtn').onclick=()=>{S.wake=!S.wake;applySettings();if(S.wake)keepAwake();else releaseAwake();toast(S.wake?'Screen will stay on while you read.':'Screen can dim normally.')};
+$('aheadSel').onchange=e=>{S.ahead=+e.target.value;saveSettings();if(S.ahead)autoAhead();else ahead.gen++};
 $('dlBtn').onclick=openDlDialog;$('dlClose').onclick=()=>$('dlDlg').classList.add('hide');
 $('dlNext').onclick=()=>{$('dlDlg').classList.add('hide');startDownload(cur,idx,idx+100)};
 $('dlWhole').onclick=()=>{$('dlDlg').classList.add('hide');startDownload(cur,0,total())};
@@ -842,7 +974,7 @@ addEventListener('keydown',e=>{
 });
 let idleT;const wake=()=>{document.body.classList.remove('idle');clearTimeout(idleT);idleT=setTimeout(()=>{if(src)document.body.classList.add('idle')},2500)};
 for(const ev of ['pointermove','keydown','pointerdown'])addEventListener(ev,wake);
-document.addEventListener('visibilitychange',()=>{if(document.hidden)saveProgress()});
+document.addEventListener('visibilitychange',()=>{if(document.hidden){saveProgress();ahead.gen++}else if(src){keepAwake();autoAhead()}});
 addEventListener('pagehide',saveProgress);
 
 /* ---------------- Start ---------------- */
